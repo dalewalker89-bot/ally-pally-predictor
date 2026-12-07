@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ally Pally Predictor</title>
+  <meta name="description" content="Predict every match at the PDC World Darts Championship with your mates.">
+  <meta name="theme-color" content="#131313">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Predictor">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header>
+    <div class="hd">
+      <img src="icons/favicon.svg" alt="" width="52" height="52">
+      <div><h1>Ally Pally Predictor</h1><p>PDC World Darts Championship 2026/27 · 11 Dec – 3 Jan</p></div>
+      <div class="cd" id="cd"></div>
+    </div>
+  </header>
+  <nav id="nav" hidden>
+    <div id="tabs">
+      <button data-act="tab" data-v="picks" class="on">My picks</button>
+      <button data-act="tab" data-v="results">Results</button>
+      <button data-act="tab" data-v="table">Table</button>
+      <button data-act="tab" data-v="rules">More</button>
+    </div>
+  </nav>
+  <main>
+    <p class="cdm" id="cdm"></p>
+    <div id="app"><p class="empty">Loading…</p></div>
+  </main>
+  <script src="config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
