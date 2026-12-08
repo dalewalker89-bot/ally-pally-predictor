@@ -29,7 +29,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
-const S = { token: LS.get('app.token', ''), adminKey: LS.get('app.admin', ''), meId: null, players: [], results: { w: {}, s: {} }, locks: {}, loaded: false, error: '', skew: 0 };
+const S = { token: LS.get('app.token', ''), adminKey: LS.get('app.admin', ''), meId: null, players: [], results: { w: {}, s: {}, a: {} }, sync: {}, locks: {}, loaded: false, error: '', skew: 0 };
 let mine = { name: '', pre: {}, roll: {}, tb: '' };
 let saveState = '';
 const view = { tab: 'picks', mode: 'pre', round: 1, tmode: 'all', viewing: null, auth: 'join', resetFor: null };
@@ -105,7 +105,8 @@ function demo(action, q) {
 
 function apply(data) {
   S.meId = data.meId; S.players = data.players || []; S.locks = data.locks || {};
-  S.results = { w: (data.results && data.results.w) || {}, s: (data.results && data.results.s) || {} };
+  S.results = { w: (data.results && data.results.w) || {}, s: (data.results && data.results.s) || {}, a: (data.results && data.results.a) || {} };
+  S.sync = data.sync || {};
   if (data.serverTime) S.skew = new Date(data.serverTime).getTime() - Date.now();
   if (!meSave.dirty) mine = clone(norm(S.players.find(p => p.id === S.meId)));
   S.loaded = true; S.error = '';
@@ -129,7 +130,7 @@ function saver(send, label) {
 }
 function setSave(s) { saveState = s; const el = $('ss'); if (el) el.textContent = s; }
 const meSave = saver(() => api('save', { pre: mine.pre, tb: mine.tb, roll: mine.roll, name: (mine.name || '').trim() || undefined }), 'me');
-const resSave = saver(() => api('setResults', { adminKey: S.adminKey, results: S.results }), 'results');
+const resSave = saver(() => api('setResults', { adminKey: S.adminKey, results: { w: S.results.w, s: S.results.s } }), 'results');
 
 async function refresh() {
   if ((LIVE && !S.token) || meSave.dirty || resSave.dirty) return;
@@ -140,8 +141,11 @@ function softRender() { const a = document.activeElement; if (!a || !['nick', 'n
 function signOut() { S.token = ''; S.meId = null; S.players = []; S.loaded = false; LS.del('app.token'); render(); }
 
 /* ----------------------------------------------------------------- views */
-function chips(e, mode) {
-  let h = '<div class="rc">';
+const DART = '<svg class="dart" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21l9-9" stroke="#f7f2ff" stroke-width="2" stroke-linecap="round"/><path d="M12 12l3.2-3.2" stroke="#f0283f" stroke-width="3.4" stroke-linecap="round"/><path d="M15.5 8.5l2.2-2.2M17 4l3 3M16 3.5l4.5 4.5" stroke="#f5c04a" stroke-width="1.6" stroke-linecap="round"/></svg>';
+const CUP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/></svg>';
+
+function rail(e, mode) {
+  let h = '<div class="rail">';
   for (let r = 1; r <= 7; r++) {
     let n = 0, t = CNT(r);
     for (let i = 0; i < CNT(r); i++) {
@@ -149,29 +153,34 @@ function chips(e, mode) {
       if (mode === 'pre') { if (e.pre[k] != null) n++; } else if (mode === 'roll') { if (e.roll[k]) n++; } else if (S.results.w[k] != null) n++;
     }
     if (mode === 'roll') { t = 0; for (let i = 0; i < CNT(r); i++) { const a = actual(r, i); if (a[0] != null && a[1] != null) t++; } }
-    h += `<button data-act="round" data-v="${r}" class="${view.round === r ? 'on' : ''} ${t && n === t ? 'full' : ''}"><b>${RS[r]}</b><small>${t ? n + '/' + t : '–'}</small></button>`;
+    const pc = t ? Math.round(n / t * 100) : 0;
+    h += `<button data-act="round" data-v="${r}" class="${view.round === r ? 'on' : ''} ${t && n === t ? 'full' : ''}" aria-label="${RN[r]}, ${n} of ${t}"><span class="ring" style="--p:${pc}"><i>${t ? n : '–'}</i></span><b>${RS[r]}</b></button>`;
   }
   return h + '</div>';
 }
 function card(r, i, pl, o) {
   const k = K(r, i), w = S.results.w[k], s = S.results.s[k], acts = actual(r, i);
-  const head = w != null ? `<span>${esc(P[w])} won${s ? ' ' + esc(s) : ''}</span>` : '<span></span>';
+  const [ws, ls] = (s || '').split('-');
+  const head = w != null ? `<span>${S.results.a && S.results.a[k] ? '<span class="feed">Result from live feed</span>' : 'Result'}</span>` : `<span>${o.hint || ''}</span>`;
   let rows = pl.map(p => {
     if (p == null) return '<div class="pl tbd"><span class="sd"></span><span class="nm">To be decided</span></div>';
-    const lost = w != null && p !== w && acts.includes(p), out = o.dead && o.dead.has(p) && !lost && p !== w;
+    const inMatch = acts.includes(p), lost = w != null && p !== w && inMatch, out = o.dead && o.dead.has(p) && !lost && p !== w;
     const cls = ['pl']; if (o.pick === p) cls.push('on'); if (w != null && p === w) cls.push('won'); if (lost) cls.push('lost'); if (out) cls.push('out');
-    let mk = '';
+    if (view.flash === k + ':' + p) cls.push('hit');
+    let tail = '';
+    if (w != null && s && inMatch) tail += `<span class="sets">${p === w ? ws : ls}</span>`;
     if (o.pick === p && o.mark) {
-      if (w != null) mk = p === w ? `<span class="mk ok">+${PTS[r] + (o.score && o.score === s ? BON[r] : 0)}</span>` : '<span class="mk no">✗</span>';
-      else if (out) mk = '<span class="mk no">✗</span>';
+      if (w != null) tail += p === w ? `<span class="pts ok">+${PTS[r] + (o.score && o.score === s ? BON[r] : 0)}</span>` : '<span class="pts no">0</span>';
+      else if (out) tail += '<span class="pts no">Out</span>';
     }
-    return `<button class="${cls.join(' ')}" data-act="${o.act}" data-r="${r}" data-i="${i}" data-p="${p}" ${o.dis ? 'disabled' : ''}><span class="sd">${SEED[p] || ''}</span><span class="nm">${esc(P[p])}</span>${mk}</button>`;
+    if (tail && !tail.startsWith('<span class="sets"')) tail = tail.replace('<span class="pts', '<span style="margin-left:auto" class="pts');
+    return `<button class="${cls.join(' ')}" data-act="${o.act}" data-r="${r}" data-i="${i}" data-p="${p}" ${o.dis ? 'disabled' : ''}>${DART}<span class="sd">${SEED[p] || ''}</span><span class="nm">${esc(P[p])}</span>${tail}</button>`;
   }).join('');
   if (o.scores && o.pick != null) {
-    if (o.dis) rows += o.score ? `<div class="sc"><span>${o.label}:</span><b class="num">${esc(o.score)}</b></div>` : '';
+    if (o.dis) rows += o.score ? `<div class="sc"><span>${o.label}</span><b class="chip on" style="display:grid;place-items:center">${esc(o.score)}</b></div>` : '';
     else rows += `<div class="sc"><span>${o.label}</span>${scoreOpts(r).map(x => `<button class="chip ${o.score === x ? 'on' : ''}" data-act="${o.sact}" data-r="${r}" data-i="${i}" data-s="${x}">${x}</button>`).join('')}</div>`;
   }
-  return `<div class="m"><div class="mh">${head}<span>${r < 5 ? 'Match ' + (i + 1) : ''}</span></div>${rows}</div>`;
+  return `<div class="m"><div class="mh">${head}<span>${r < 5 ? 'Match ' + (i + 1) : RN[r].replace(/s$/, '')}</span></div>${rows}</div>`;
 }
 function grid(r, fn) {
   let h = '<div class="ml">'; const per = CNT(r) / 4;
@@ -181,13 +190,13 @@ function grid(r, fn) {
 
 function authView() {
   const j = view.auth === 'join';
-  return `<div class="auth"><div class="seg"><button data-act="auth" data-v="join" class="${j ? 'on' : ''}"><b>Join</b><small>First time</small></button><button data-act="auth" data-v="login" class="${j ? '' : 'on'}"><b>Sign in</b><small>Been here before</small></button></div>
+  return `<div class="auth"><div class="seg"><button data-act="auth" data-v="join" class="${j ? 'on' : ''}"><b>Join</b><small>First time here</small></button><button data-act="auth" data-v="login" class="${j ? '' : 'on'}"><b>Sign in</b><small>On a new phone</small></button></div>
   ${S.error ? `<div class="note err">${esc(S.error)}</div>` : ''}
   <form id="authf">${j ? '<label class="fld"><span>Group code</span><input name="code" autocomplete="off" autocapitalize="characters" required></label>' : ''}
   <label class="fld"><span>Your name</span><input name="name" maxlength="24" autocomplete="nickname" required></label>
-  <label class="fld"><span>4-digit PIN${j ? ' (you\'ll use it to sign in on another phone)' : ''}</span><input name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="${j ? 'new-password' : 'current-password'}" required></label>
+  <label class="fld"><span>4-digit PIN${j ? ', for signing in on another phone' : ''}</span><input name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="${j ? 'new-password' : 'current-password'}" required></label>
   <button class="btn pri" type="submit">${j ? 'Join the game' : 'Sign in'}</button></form>
-  <p class="sub" style="margin-top:14px">${j ? 'Get the group code from whoever sent you this link.' : 'Forgot your PIN? The scorer can reset it.'}</p></div>`;
+  <p class="sub" style="margin-top:14px">${j ? 'The group code comes from whoever sent you the link.' : 'Forgotten your PIN? The scorer can reset it.'}</p></div>`;
 }
 
 function picksView() {
@@ -198,18 +207,19 @@ function picksView() {
   h += vid ? `<div class="note row"><span>Viewing <b>${esc(nameOf(vid))}</b>'s picks</span><button class="btn" data-act="back">Back to mine</button></div>`
     : `<div class="eb"><label class="fld"><span>Name on the table</span><input id="nick" maxlength="24" value="${esc(mine.name || '')}"></label><span class="ss" id="ss">${esc(saveState)}</span></div>`;
   h += `<div class="seg">${[['pre', 'Before it starts', isLocked('pre') ? 'Locked' : 'Locks ' + fmt(lockAt('pre'))], ['roll', 'Round by round', 'Pick each round as it comes']].map(([v, a, b]) => `<button data-act="mode" data-v="${v}" class="${m === v ? 'on' : ''}"><b>${a}</b><small>${b}</small></button>`).join('')}</div>`;
-  h += chips(e, m);
+  const champ = e.pre['7-0'];
+  if (m === 'pre' && champ != null && !(vid && !isLocked('pre'))) h += `<div class="champ">${CUP}<div><small>${vid ? 'Their' : 'Your'} champion</small><b>${esc(P[champ])}</b></div></div>`;
+  h += rail(e, m);
   const key = m === 'pre' ? 'pre' : r, locked = isLocked(key), dis = locked || !!vid, dead = deadSet();
   h += `<h2>${RN[r]}</h2>`;
   if (m === 'pre') {
-    const champ = e.pre['7-0'];
-    h += `<p class="sub">${locked ? 'Bracket locked.' : 'Pick a winner in every match. Your later rounds fill from your own picks.'}${champ != null ? ` Champion pick: <b>${esc(P[champ])}</b>.` : ''} ${PTS[r]} point${PTS[r] > 1 ? 's' : ''} per correct winner.</p>`;
+    h += `<p class="sub">${locked ? 'Bracket locked.' : 'Pick a winner in every match. Later rounds fill from your own picks.'} <b>${PTS[r]} point${PTS[r] > 1 ? 's' : ''}</b> per correct winner.</p>`;
     if (vid && !locked) return h + `<p class="empty">Hidden until picks lock on ${fmt(lockAt('pre'))}.</p>`;
-    if (!dis) h += `<div class="tools"><button class="btn" data-act="seeds">Fill blanks: seeds win</button><button class="btn" data-act="clearr">Clear ${RS[r]}</button></div>`;
+    if (!dis) h += `<div class="tools"><button class="btn" data-act="seeds">Fill blanks with the seeds</button><button class="btn" data-act="clearr">Clear ${RS[r]}</button></div>`;
     h += grid(r, i => card(r, i, predicted(e, r, i), { act: 'pick', pick: e.pre[K(r, i)], dis, mark: true, dead }));
     if (r === 7) h += `<label class="fld tb"><span>Tie-break: set score of the final</span><select id="tb" ${dis ? 'disabled' : ''}><option value="">Pick a score</option>${scoreOpts(7).map(x => `<option ${e.tb === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
   } else {
-    h += `<p class="sub">${locked ? 'Locked.' : `Locks ${fmt(lockAt(r))}.`} Matchups use the real results. ${PTS[r]} for the winner, +${BON[r]} for the exact set score (best of ${2 * WIN[r] - 1}).</p>`;
+    h += `<p class="sub">${locked ? 'Locked.' : `Locks ${fmt(lockAt(r))}.`} Real matchups only. <b>${PTS[r]}</b> for the winner, <b>+${BON[r]}</b> for the exact set score (best of ${2 * WIN[r] - 1}).</p>`;
     if (vid && !locked) return h + `<p class="empty">Hidden until ${RN[r]} picks lock on ${fmt(lockAt(r))}.</p>`;
     let any = false; for (let i = 0; i < CNT(r); i++) { const a = actual(r, i); if (a[0] != null || a[1] != null) any = true; }
     if (!any) return h + `<p class="empty">${RN[r]} matchups appear here as ${RN[r - 1]} results come in.</p>`;
@@ -220,10 +230,10 @@ function picksView() {
 }
 
 function resultsView() {
-  const r = view.round, ed = isAdmin();
-  let h = `<h2>Results</h2><p class="sub">${ed ? 'Scorer mode: tap the winner, then the set score. Everyone sees it on their next refresh.' : 'Entered by the scorer as matches finish.'}</p>`;
+  const r = view.round, ed = isAdmin(), sy = S.sync || {};
+  let h = `<h2>Results</h2><p class="sub">${sy.on ? 'Results arrive from the live feed every 30 minutes during play.' : 'Entered by the scorer as matches finish.'}${ed ? ' Scorer mode: tap a winner, then the set score, to add or correct one by hand. Your entries always win over the feed.' : ''}</p>`;
   if (ed) h += `<p class="ss" id="ss">${esc(saveState)}</p>`;
-  h += chips(mine, 'res') + `<h2>${RN[r]}</h2>`;
+  h += rail(mine, 'res') + `<h2>${RN[r]}</h2>`;
   let any = false; for (let i = 0; i < CNT(r); i++) { const a = actual(r, i); if (a[0] != null || a[1] != null) any = true; }
   if (!any) return h + `<p class="empty">No ${RN[r]} matchups yet.</p>`;
   return h + grid(r, i => { const k = K(r, i), a = actual(r, i); return card(r, i, a, { act: 'res', pick: S.results.w[k], score: S.results.s[k], dis: !ed || a[0] == null || a[1] == null, scores: ed, sact: 'ress', label: 'Sets' }); });
@@ -233,61 +243,96 @@ function tableView() {
   const dead = deadSet();
   const rows = S.players.map(p => ({ id: p.id, name: nameOf(p.id), s: score(entryOf(p.id), dead), champ: entryOf(p.id).pre['7-0'], preN: p.id === S.meId ? Object.keys(mine.pre).length : p.preN }));
   const tm = view.tmode, pk = { all: x => [x.s.total, x.s.ex + (x.s.tb ? 1 : 0), x.s.preC + x.s.rollC], pre: x => [x.s.pre, x.s.tb ? 1 : 0, x.s.preC], roll: x => [x.s.roll, x.s.ex, x.s.rollC] }[tm];
+  const val = x => ({ all: x.s.total, pre: x.s.pre, roll: x.s.roll })[tm];
   rows.sort((a, b) => { const A = pk(a), B = pk(b); for (let j = 0; j < 3; j++) if (A[j] !== B[j]) return B[j] - A[j]; return a.name.localeCompare(b.name); });
-  let h = '';
   const fin = S.results.w['7-0'];
-  if (rows.length && rows[0].s.total > 0) h += `<div class="win">${fin != null ? 'Closest of the lot' : 'Leading right now'}<b>${esc(rows[0].name)} · ${rows[0].s.total} pts</b>${fin != null ? `${esc(P[fin])} won the title ${esc(S.results.s['7-0'] || '')}.` : 'Combined score across both entries.'}</div>`;
-  h += `<div class="seg">${[['all', 'Combined', 'Both entries'], ['pre', 'Before it starts', 'Full bracket'], ['roll', 'Round by round', 'Each round']].map(([v, a, b]) => `<button data-act="tmode" data-v="${v}" class="${tm === v ? 'on' : ''}"><b>${a}</b><small>${b}</small></button>`).join('')}</div>`;
+  let h = `<h2>${fin != null ? 'Final table' : 'The table'}</h2><p class="sub">${fin != null ? `${esc(P[fin])} won the title ${esc(S.results.s['7-0'] || '')}. Closest predictor takes it.` : 'Combined score across both entries decides who was closest.'}</p>`;
+  h += `<div class="seg three">${[['all', 'Combined', 'Both entries'], ['pre', 'Bracket', 'Before it starts'], ['roll', 'Rolling', 'Round by round']].map(([v, a, b]) => `<button data-act="tmode" data-v="${v}" class="${tm === v ? 'on' : ''}"><b>${a}</b><small>${b}</small></button>`).join('')}</div>`;
   if (!rows.length) return h + '<p class="empty">No one has joined yet.</p>';
+  if (rows.length >= 3 && val(rows[2]) > 0) {
+    h += '<div class="podium">' + [1, 0, 2].map(j => `<button class="pod p${j + 1}" data-act="viewp" data-id="${esc(rows[j].id)}"><div class="who">${esc(rows[j].name)}</div><div class="blk"><b>${val(rows[j])}</b><small>${['1st', '2nd', '3rd'][j]}</small></div></button>`).join('') + '</div>';
+  }
   const open = isLocked('pre');
-  const head = { all: '<th class="n">Before</th><th class="n">Rolling</th><th class="n">Total</th>', pre: `<th class="hide-s">${open ? 'Champion' : 'Bracket'}</th><th class="n">Right</th><th class="n hide-s">Max</th><th class="n">Pts</th>`, roll: '<th class="n">Right</th><th class="n">Exact</th><th class="n">Pts</th>' }[tm];
+  const head = { all: '<th class="n">Bracket</th><th class="n">Rolling</th><th class="n">Total</th>', pre: `<th class="hide-s">${open ? 'Champion pick' : 'Bracket'}</th><th class="n">Right</th><th class="n hide-s">Max</th><th class="n">Pts</th>`, roll: '<th class="n">Right</th><th class="n">Exact</th><th class="n">Pts</th>' }[tm];
   h += `<div class="scroll"><table class="tbl"><thead><tr><th></th><th>Name</th>${head}</tr></thead><tbody>`;
   rows.forEach((x, j) => {
     const s = x.s;
     const c = { all: `<td class="n">${s.pre}</td><td class="n">${s.roll}</td><td class="n big">${s.total}</td>`,
-      pre: `<td class="hide-s">${open ? (x.champ != null ? esc(P[x.champ]) : '–') : `${x.preN || 0}/127 picked`}</td><td class="n">${s.preC}</td><td class="n hide-s">${s.pre + s.left}</td><td class="n big">${s.pre}</td>`,
+      pre: `<td class="hide-s">${open ? (x.champ != null ? esc(P[x.champ]) : '–') : `${x.preN || 0} of 127 picked`}</td><td class="n">${s.preC}</td><td class="n hide-s">${s.pre + s.left}</td><td class="n big">${s.pre}</td>`,
       roll: `<td class="n">${s.rollC}</td><td class="n">${s.ex}</td><td class="n big">${s.roll}</td>` }[tm];
-    h += `<tr data-act="viewp" data-id="${esc(x.id)}" class="${j === 0 ? 'lead' : ''}"><td class="pos">${j + 1}</td><td>${esc(x.name)}${x.id === S.meId ? ' <small style="color:var(--mut)">(you)</small>' : ''}</td>${c}</tr>`;
+    h += `<tr data-act="viewp" data-id="${esc(x.id)}" class="${j === 0 ? 'lead' : ''}"><td class="pos">${j + 1}</td><td>${esc(x.name)}${x.id === S.meId ? ' <span class="you">you</span>' : ''}</td>${c}</tr>`;
   });
-  return h + '</tbody></table></div><p class="sub" style="margin-top:10px">Tap a name to see their picks. Picks stay hidden until each lock passes. Ties go to exact scores (or the final tie-break), then most correct winners.</p>';
+  return h + '</tbody></table></div><p class="sub" style="margin-top:12px">Tap a name to see their picks. Picks stay hidden until each lock passes. Ties go to exact scores (or the final tie-break), then most correct winners.</p>';
 }
 
 function rulesView() {
-  const ed = isAdmin();
+  const ed = isAdmin(), sy = S.sync || {};
   let h = S.error ? `<div class="note err">${esc(S.error)}</div>` : '';
   h += `<div class="prose"><h2>Two entries each</h2><ul>
-<li><b>Before it starts:</b> predict the whole bracket, all 127 matches, before the first dart on ${fmt(lockAt('pre'))}. A busted pick stays busted.</li>
-<li><b>Round by round:</b> once the real matchups for a round are known, pick each winner and the set score. Each round locks when it starts.</li>
-<li>The table shows each entry and a combined total, so the closest predictor overall wins.</li></ul><h2>Points</h2></div>
+<li><b>Before it starts:</b> the whole bracket, all 127 matches, locked when the first dart is thrown on ${fmt(lockAt('pre'))}. A busted pick stays busted.</li>
+<li><b>Round by round:</b> once a round's real matchups are known, pick each winner and the set score. Each round locks when it starts.</li>
+<li>The table adds both together, so the closest predictor overall wins.</li></ul></div><h2>Points</h2>
 <div class="scroll"><table class="rt"><thead><tr><th>Round</th><th>Format</th><th class="n">Winner</th><th class="n">Exact score</th><th>Picks lock</th></tr></thead><tbody>`;
   for (let r = 1; r <= 7; r++) {
     const d = new Date(lockAt(r)), p = n => String(n).padStart(2, '0'), loc = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
     h += `<tr><td>${RN[r]}</td><td>Best of ${2 * WIN[r] - 1} sets</td><td class="n">${PTS[r]}</td><td class="n">+${BON[r]}</td><td class="lk">${ed ? `<input type="datetime-local" data-lock="${r}" value="${loc}" aria-label="${RN[r]} lock time">` : fmt(d)}</td></tr>`;
   }
-  h += `</tbody></table></div><p class="sub prose">Exact-score bonus is for the round-by-round entry only and needs the right winner. The server enforces every lock, so picks can't change after a round starts.</p>`;
-  h += `<div class="box"><h2>Scorer</h2>`;
-  if (!ed) h += `<p class="sub">Enter the scorer key to type in results, move lock times and reset PINs.</p><form id="adminf" class="eb"><label class="fld"><span>Scorer key</span><input name="key" autocomplete="off" autocapitalize="characters"></label><button class="btn" type="submit">Unlock</button></form>`;
+  h += `</tbody></table></div><p class="sub">The exact-score bonus is for the round-by-round entry and needs the right winner. The server enforces every lock.</p>`;
+  h += `<div class="box"><h2>Live results feed</h2>`;
+  if (!sy.on) h += `<div class="feedline"><span class="dot off"></span><span>Off. Results are entered by the scorer.</span></div>`;
+  else h += `<div class="feedline"><span class="dot ${sy.ok ? '' : 'bad'}"></span><span>${sy.last ? 'Last checked ' + fmt(new Date(sy.last).getTime()) + '. ' : 'Not checked yet. '}${esc(sy.msg || '')}</span></div>`
+    + (ed ? `<p class="sub">${sy.calls || 0} of 1,000 trial calls used.${sy.unmatched && sy.unmatched.length ? ` Names the feed used that didn't match the draw: ${sy.unmatched.map(esc).join(', ')}.` : ''}</p><button class="btn" data-act="syncnow">Check now</button>` : '');
+  h += `</div><div class="box"><h2>Scorer</h2>`;
+  if (!ed) h += `<p class="sub">Enter the scorer key to fix results, move lock times and reset PINs.</p><form id="adminf" class="eb"><label class="fld"><span>Scorer key</span><input name="key" autocomplete="off" autocapitalize="characters"></label><button class="btn" type="submit">Unlock</button></form>`;
   else {
-    h += `<p class="sub">Scorer mode is on for this device. Lock times above are editable. Moving Round 1 also moves the before-it-starts lock.</p>`;
+    h += `<p class="sub">Scorer mode is on for this phone. Lock times above are editable; moving Round 1 also moves the bracket lock.</p>`;
     if (LIVE) h += S.players.map(p => `<div class="pr"><span>${esc(p.name)}</span>${view.resetFor === p.id ? `<input id="np" inputmode="numeric" maxlength="4" placeholder="New PIN"><button class="btn pri" data-act="pinsave" data-id="${esc(p.id)}">Save PIN</button><button class="btn" data-act="pincancel">Cancel</button>` : `<button class="btn" data-act="pin" data-id="${esc(p.id)}">Reset PIN</button><button class="btn" data-act="remove" data-id="${esc(p.id)}">Remove</button>`}</div>`).join('');
-    h += `<p><button class="btn" data-act="unadmin">Turn off scorer mode</button></p>`;
+    h += `<p style="margin-top:14px"><button class="btn" data-act="unadmin">Turn off scorer mode</button></p>`;
   }
   h += `</div>`;
   if (LIVE && S.token) h += `<p><button class="btn" data-act="signout">Sign out</button></p>`;
   return h + `<p class="sub">Draw as made on 30 November 2026. 128 players, all starting in Round 1.</p>`;
 }
 
+/* the board in the hero, drawn to proper proportions */
+function drawBoard() {
+  const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+  const c = 200, pt = (r, a) => [c + r * Math.cos(a), c + r * Math.sin(a)].map(v => v.toFixed(2)).join(' ');
+  const sector = (r0, r1, a0, a1, fill) => `<path d="M${pt(r1, a0)}A${r1} ${r1} 0 0 1 ${pt(r1, a1)}L${pt(r0, a1)}A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z" fill="${fill}"/>`;
+  let s = `<svg viewBox="0 0 400 400"><defs><radialGradient id="lit" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><circle cx="200" cy="200" r="199" fill="#120a14"/><circle cx="200" cy="200" r="199" fill="none" stroke="#3a2a44" stroke-width="2"/>`;
+  ORDER.forEach((n, i) => {
+    const a0 = (-90 - 9 + i * 18) * Math.PI / 180, a1 = a0 + 18 * Math.PI / 180, dark = i % 2 === 0;
+    const single = dark ? '#18121c' : '#ead9a8', ring = dark ? '#d8263a' : '#14935a';
+    s += sector(160, 170, a0, a1, ring) + sector(107, 160, a0, a1, single) + sector(97, 107, a0, a1, ring) + sector(16, 97, a0, a1, single);
+    const [x, y] = pt(184, (a0 + a1) / 2).split(' ');
+    s += `<text x="${x}" y="${y}" fill="#f7f2ff" font-family="Archivo, Arial Narrow, sans-serif" font-stretch="62%" font-weight="800" font-size="22" text-anchor="middle" dominant-baseline="central">${n}</text>`;
+  });
+  s += '<circle cx="200" cy="200" r="16" fill="#14935a"/><circle cx="200" cy="200" r="6.4" fill="#d8263a"/>';
+  [6.4, 16, 97, 107, 160, 170].forEach(r => { s += `<circle cx="200" cy="200" r="${r}" fill="none" stroke="#cfc6b4" stroke-opacity=".55" stroke-width=".8"/>`; });
+  for (let i = 0; i < 20; i++) { const a = (-99 + i * 18) * Math.PI / 180; s += `<path d="M${pt(16, a)}L${pt(170, a)}" stroke="#cfc6b4" stroke-opacity=".55" stroke-width=".8"/>`; }
+  s += '<circle cx="200" cy="200" r="199" fill="url(#lit)"/>';
+  // three darts in the treble 20
+  [[-96, 104], [-90, 101], [-85, 103]].forEach(([deg, r], j) => {
+    const a = deg * Math.PI / 180, [x, y] = pt(r, a).split(' ').map(Number);
+    s += `<g transform="translate(${x} ${y}) rotate(${-30 + j * 14})"><path d="M0 0l-2 -6" stroke="#ddd" stroke-width="1.6"/><rect x="-3.2" y="-30" width="6.4" height="24" rx="3" fill="#2b2b33"/><rect x="-3.2" y="-26" width="6.4" height="3" fill="#f5c04a"/><path d="M0 -30v-10" stroke="#888" stroke-width="2"/><path d="M0 -40l-9 -16h18z" fill="#f0283f" opacity=".95"/></g>`;
+  });
+  $('board').innerHTML = s + '</svg>';
+}
+
 function countdown() {
-  const t0 = now(); let lbl = 'All picks locked', when = '';
+  const t0 = now(), el = $('cd');
+  const fin = S.results.w['7-0'];
+  if (fin != null) { el.innerHTML = `<span class="lbl">World champion</span><span class="msg">${esc(P[fin])}</span>`; return; }
   for (let r = 1; r <= 7; r++) {
     const t = lockAt(r);
     if (t > t0) {
       const d = t - t0, dd = Math.floor(d / 864e5), hh = Math.floor(d % 864e5 / 36e5), mm = Math.floor(d % 36e5 / 6e4);
-      when = dd ? `${dd}d ${hh}h` : hh ? `${hh}h ${mm}m` : `${mm}m`; lbl = (r === 1 ? 'Bracket + R1' : RS[r]) + ' picks lock in'; break;
+      const p = n => String(n).padStart(2, '0');
+      el.innerHTML = `<span class="lbl">${r === 1 ? 'Bracket<br>locks in' : RS[r] + ' picks<br>lock in'}</span><span class="u"><b>${p(dd)}</b><small>days</small></span><span class="u"><b>${p(hh)}</b><small>hours</small></span><span class="u"><b>${p(mm)}</b><small>mins</small></span>`;
+      return;
     }
   }
-  $('cd').innerHTML = when ? `${esc(lbl)}<b>${when}</b>` : esc(lbl);
-  $('cdm').textContent = when ? `${lbl} ${when}` : lbl;
+  el.innerHTML = '<span class="lbl">All picks</span><span class="msg">locked in</span>';
 }
 
 function render() {
@@ -312,7 +357,7 @@ document.addEventListener('click', async ev => {
   else if (a === 'viewp') { view.viewing = b.dataset.id === S.meId ? null : b.dataset.id; view.tab = 'picks'; }
   else if (a === 'back') view.viewing = null;
   else if (a === 'retry') { S.error = ''; render(); return refresh(); }
-  else if (a === 'pick') { if (mine.pre[k] === p) delete mine.pre[k]; else mine.pre[k] = p; validatePre(mine); meSave.touch(); }
+  else if (a === 'pick') { if (mine.pre[k] === p) delete mine.pre[k]; else { mine.pre[k] = p; flash(k, p); } validatePre(mine); meSave.touch(); }
   else if (a === 'seeds') {
     const R = view.round;
     for (let j = 0; j < CNT(R); j++) {
@@ -324,10 +369,14 @@ document.addEventListener('click', async ev => {
     meSave.touch();
   }
   else if (a === 'clearr') { for (let j = 0; j < CNT(view.round); j++) delete mine.pre[K(view.round, j)]; validatePre(mine); meSave.touch(); }
-  else if (a === 'rpick') { const c = mine.roll[k]; if (c && c.w === p) delete mine.roll[k]; else mine.roll[k] = { w: p, s: '' }; meSave.touch(); }
+  else if (a === 'rpick') { const c = mine.roll[k]; if (c && c.w === p) delete mine.roll[k]; else { mine.roll[k] = { w: p, s: '' }; flash(k, p); } meSave.touch(); }
   else if (a === 'rscore') { const c = mine.roll[k]; if (!c) return; c.s = c.s === b.dataset.s ? '' : b.dataset.s; meSave.touch(); }
-  else if (a === 'res') { if (S.results.w[k] === p) { delete S.results.w[k]; delete S.results.s[k]; } else { S.results.w[k] = p; S.results.s[k] = ''; } validateRes(S.results); resSave.touch(); }
-  else if (a === 'ress') { S.results.s[k] = S.results.s[k] === b.dataset.s ? '' : b.dataset.s; resSave.touch(); }
+  else if (a === 'res') { if (S.results.w[k] === p) { delete S.results.w[k]; delete S.results.s[k]; } else { S.results.w[k] = p; S.results.s[k] = ''; } delete S.results.a[k]; validateRes(S.results); resSave.touch(); }
+  else if (a === 'ress') { S.results.s[k] = S.results.s[k] === b.dataset.s ? '' : b.dataset.s; delete S.results.a[k]; resSave.touch(); }
+  else if (a === 'syncnow') {
+    b.disabled = true; b.textContent = 'Checking…';
+    try { apply(await api('syncNow', { adminKey: S.adminKey })); S.error = ''; } catch (e) { S.error = e.message; }
+  }
   else if (a === 'unadmin') { S.adminKey = ''; LS.del('app.admin'); }
   else if (a === 'signout') { await meSave.flush(); signOut(); return; }
   else if (a === 'pin') view.resetFor = b.dataset.id;
@@ -344,6 +393,7 @@ document.addEventListener('click', async ev => {
   else return;
   render();
 });
+function flash(k, p) { view.flash = k + ':' + p; setTimeout(() => { if (view.flash === k + ':' + p) view.flash = null; }, 400); }
 function alertNote(msg) { S.error = msg; render(); setTimeout(() => { if (S.error === msg) { S.error = ''; } }, 8000); }
 
 document.addEventListener('input', ev => { if (ev.target.id === 'nick') { mine.name = ev.target.value.slice(0, 24); if (mine.name.trim()) meSave.touch(); } });
@@ -377,6 +427,7 @@ document.addEventListener('submit', async ev => {
 });
 
 /* ------------------------------------------------------------------ start */
+drawBoard();
 render();
 refresh();
 setInterval(countdown, 30000);

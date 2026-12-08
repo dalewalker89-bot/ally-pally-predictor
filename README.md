@@ -26,6 +26,17 @@ To change the group code or scorer key later: Apps Script → Project Settings �
 
 **If you change Code.gs**, deploy with **Manage deployments → Edit → New version**, so the `/exec` URL stays the same.
 
+## Automatic results (optional)
+
+Results can come in by themselves from Sportradar's Darts API, the PDC's official data partner.
+
+1. Sign up at <https://developer.sportradar.com>, create an application and add a **Darts** trial. Copy the API key.
+   The trial lasts 30 days with 1,000 calls, so start it no earlier than 10 December.
+2. Apps Script → Project Settings → Script properties → add `SPORTRADAR_KEY` with that key.
+3. In the editor, run `installSyncTrigger()` once and approve the new permissions.
+
+It checks every 30 minutes from midday to 2am UK time (plus one morning sweep), about 30 calls a day, and stops itself at 950 calls. Anything you type in on the Results tab always wins over the feed. The More tab shows when it last checked, how many calls are used, and any player names it couldn't match. To fix a name, add a script property `SR_ALIASES` like `{"Littler, Luke Jr": "Luke Littler"}`. To switch it off, run `removeSyncTrigger()`.
+
 ## Playing
 
 - Friends open the GitHub Pages link, tap **Join**, and enter the group code, their name and a 4-digit PIN. On a new phone they **Sign in** with name + PIN.

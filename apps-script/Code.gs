@@ -161,7 +161,10 @@ var ACTIONS = {
   setResults: function (q) {
     admin_(q.adminKey);
     return withLock_(function () {
-      setState_('results', cleanResults_(q.results || {}));
+      var old = getState_('results'), next = cleanResults_(q.results || {});
+      next.a = {};
+      Object.keys(old.a).forEach(function (k) { if (next.w[k] === old.w[k] && next.s[k] === old.s[k]) next.a[k] = 1; });
+      setState_('results', next);
       return snapshot_(tokenId_(q.token));
     });
   },
@@ -187,6 +190,12 @@ var ACTIONS = {
       writeRow_(db, r);
       return { ok: true };
     });
+  },
+
+  syncNow: function (q) {
+    admin_(q.adminKey);
+    syncResults(true);
+    return snapshot_(tokenId_(q.token));
   },
 
   removePlayer: function (q) {
@@ -216,7 +225,8 @@ function snapshot_(meId) {
   });
   var fullLocks = {};
   Object.keys(DEFAULT_LOCKS).forEach(function (k) { fullLocks[k] = new Date(lockAt_(locks, k)).toISOString(); });
-  return { meId: meId, players: players, results: res, locks: fullLocks, serverTime: new Date().toISOString() };
+  var sync = getState_('sync');
+  return { meId: meId, players: players, results: res, locks: fullLocks, sync: { on: !!PropertiesService.getScriptProperties().getProperty('SPORTRADAR_KEY'), last: sync.last || '', ok: sync.ok !== false, msg: sync.msg || '', calls: sync.calls || 0, unmatched: sync.unmatched || [] }, serverTime: new Date().toISOString() };
 }
 
 /* -------------------------------------------------------------- bracket */
@@ -279,10 +289,10 @@ function getState_(key) {
   var vals = stateSheet_().getDataRange().getValues();
   for (var j = 1; j < vals.length; j++) if (vals[j][0] === key) {
     var v = parse_(vals[j][1]);
-    if (key === 'results') { v.w = v.w || {}; v.s = v.s || {}; }
+    if (key === 'results') { v.w = v.w || {}; v.s = v.s || {}; v.a = v.a || {}; }
     return v;
   }
-  return key === 'results' ? { w: {}, s: {} } : {};
+  return key === 'results' ? { w: {}, s: {}, a: {} } : {};
 }
 function setState_(key, obj) {
   var sh = stateSheet_(), vals = sh.getDataRange().getValues();
@@ -332,3 +342,127 @@ function norm_(s) { return String(s || '').trim().toLowerCase(); }
 function parse_(s) { try { return JSON.parse(s || '{}') || {}; } catch (e) { return {}; } }
 function err_(msg, code) { var e = new Error(msg); e.userMessage = msg; e.code = code; return e; }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+/* ------------------------------------------------------ automatic results */
+/*
+ * Pulls finished matches from Sportradar's Darts API (official PDC data) and fills in results.
+ * Setup: add a script property SPORTRADAR_KEY with your trial key, then run installSyncTrigger() once.
+ * Results you type in yourself always win; the feed only fills gaps and updates its own entries.
+ */
+
+// Bracket order, same as js/app.js. Index = player id.
+var PLAYERS = ["Luke Littler","Christian Kist","Maik Kuivenhoven","Adam Sevada","Joe Cullen","Tommy Morris","Scott Williams","Jeffrey de Zwaan","Chris Dobey","Cor Dekker","Ian White","Kam Weng Cheng","Kevin Doets","Dawid Herberg","Connor Scutt","Carl Wilson","James Wade","Beau Greaves","Gabriel Clemens","Mal Cuming","Cameron Menzies","Jack Drayton","Jeffrey de Graaf","David Fidler","Nathan Aspinall","Jimmy van Schie","Callan Rydz","Kaya Baysal","Rob Cross","Derek Coulson","Ricardo Pietreczko","Daniel Klose",
+"Luke Humphries","Owen Bates","Bradley Brooks","Paul Krohne","William O'Connor","Lihao Wen","Ritchie Edhouse","Darius Labanauskas","Josh Rock","Adam Gawlas","James Hurrell","Charlie Manby","Jermaine Wattimena","Jesus Salate","Ricky Evans","Darryl Pilgrim","Jonny Clayton","Joe Hunt","Cristo Reyes","Archie Self","Andrew Gilding","Lok Yin Lee","Kim Huybrechts","Haruki Muramatsu","Martin Schindler","Mario Vandenbogaerde","Karel Sedlacek","David Munyua","Krzysztof Ratajski","Jim Long","Sebastian Bialecki","Christian Perez",
+"Gian van Veen","Fred Krueger","Peter Wright","Henry Coates","Daryl Gurney","Andras Borbely","Mensur Suljovic","Stef Kosters","Danny Noppert","Brayden Hall","Justin Hood","Daniel Larsson","Gary Anderson","Jurjen van der Velde","Michael Smith","Brody Klinge","Ross Smith","Rusty-Jake Rodriguez","Rob Owen","David Cameron","Niels Zonneveld","Gary Mawson","Madars Razma","Paolo Nebrida","Stephen Bunting","Motomu Sakai","Lukas Wenig","Vicky Pruim","Dirk van Duijvenbode","Rudie van Staden","Raymond van Barneveld","Gemma Hayter",
+"Gerwyn Price","Raymond Smith","Alan Soutar","Alexander Merkx","Niko Springer","Tom Bissell","Brendan Dolan","Ryuta Arihara","Ryan Searle","Tom Sykes","Mickey Mansell","Cam Crabtree","Luke Woodhouse","Ben Robb","Richard Veenstra","Man Lok Leung","Michael van Gerwen","Jose Marques","Keane Barry","Fallon Sherrock","Ryan Joyce","Leon Weber","Mike De Decker","Nitin Kumar","Wessel Nijman","Jamai van den Herik","Max Hopp","Greg Ritchie","Damon Heta","Anton Ostlund","Dave Chisnall","Lisa Ashton"];
+var SR_BASE = 'https://api.sportradar.com/darts/trial/v2/en';
+var SR_CALL_CAP = 950;                       // trial allows 1,000 calls per rolling 30 days
+var SYNC_FROM = '2026-12-11T00:00:00Z', SYNC_TO = '2027-01-04T06:00:00Z';
+
+function installSyncTrigger() {
+  removeSyncTrigger();
+  ScriptApp.newTrigger('syncResults').timeBased().everyMinutes(30).create();
+  Logger.log('Automatic results switched on: checks every 30 minutes during play.');
+  syncResults(true);
+  Logger.log('First check: ' + JSON.stringify(getState_('sync')));
+}
+function removeSyncTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'syncResults') ScriptApp.deleteTrigger(t); });
+}
+
+// Called by the trigger (no argument) or by "Check now" / installSyncTrigger (force = true).
+function syncResults(force) {
+  force = force === true;
+  var props = PropertiesService.getScriptProperties(), key = props.getProperty('SPORTRADAR_KEY');
+  var sync = getState_('sync');
+  var done = function (ok, msg, extra) {
+    var out = { last: new Date().toISOString(), ok: ok, msg: msg, calls: sync.calls || 0, unmatched: (extra && extra.unmatched) || sync.unmatched || [] };
+    withLock_(function () { setState_('sync', out); });
+    return out;
+  };
+  if (!key) return done(false, 'No Sportradar key. Add SPORTRADAR_KEY in Script properties.');
+  var now = new Date();
+  if (!force && (now < new Date(SYNC_FROM) || now > new Date(SYNC_TO))) return sync;
+  var hour = Number(Utilities.formatDate(now, 'Europe/London', 'H')), min = Number(Utilities.formatDate(now, 'Europe/London', 'm'));
+  var dates = [];
+  var day = function (offset) { return Utilities.formatDate(new Date(now.getTime() + offset * 864e5), 'Europe/London', 'yyyy-MM-dd'); };
+  if (hour >= 12) dates.push(day(0));                       // afternoon and evening sessions
+  else if (hour < 2 || (hour === 10 && min < 30)) dates.push(day(-1));  // late finishes, plus a morning sweep
+  else if (force) dates.push(day(0), day(-1));
+  if (!dates.length) return sync;
+  if ((sync.calls || 0) + dates.length > SR_CALL_CAP) return done(false, 'Stopped to stay inside the trial limit (' + sync.calls + ' calls used). Enter results by hand.');
+
+  var events = [];
+  for (var d = 0; d < dates.length; d++) {
+    sync.calls = (sync.calls || 0) + 1;
+    var resp = UrlFetchApp.fetch(SR_BASE + '/schedules/' + dates[d] + '/summaries.json', { headers: { 'x-api-key': key }, muteHttpExceptions: true });
+    var code = resp.getResponseCode();
+    if (code !== 200) return done(false, 'Sportradar answered ' + code + (code === 403 ? ': key invalid, trial ended or limit reached.' : '.'));
+    var body = parse_(resp.getContentText());
+    events = events.concat(body.summaries || []);
+    if (d < dates.length - 1) Utilities.sleep(1100);        // trial allows 1 call per second
+  }
+  var applied = applySummaries_(events);
+  var msg = applied.added ? applied.added + ' result' + (applied.added > 1 ? 's' : '') + ' added or updated.' : 'Checked. No new results.';
+  return done(true, msg, { unmatched: applied.unmatched });
+}
+
+function applySummaries_(events) {
+  var aliases = parse_(PropertiesService.getScriptProperties().getProperty('SR_ALIASES'));
+  var unmatched = {}, finished = [];
+  events.forEach(function (ev) {
+    var se = ev.sport_event || {}, st = ev.sport_event_status || {}, ctx = se.sport_event_context || {};
+    var comp = ((ctx.competition && ctx.competition.name) || '') + ' ' + ((ctx.season && ctx.season.name) || '');
+    if (!/world championship/i.test(comp) || /women|youth|junior|senior|wdf|bdo/i.test(comp)) return;
+    if (['closed', 'ended'].indexOf(st.status) < 0 || !st.winner_id) return;
+    var cs = se.competitors || [], home = null, away = null;
+    cs.forEach(function (c) {
+      var idx = findPlayer_(c.name, aliases);
+      if (idx == null) unmatched[c.name] = 1;
+      if (c.qualifier === 'home') home = { id: c.id, idx: idx }; else away = { id: c.id, idx: idx };
+    });
+    if (!home || !away || home.idx == null || away.idx == null) return;
+    var hs = Number(st.home_score), as = Number(st.away_score), homeWon = st.winner_id === home.id;
+    finished.push({ a: home.idx, b: away.idx, w: homeWon ? home.idx : away.idx, s: homeWon ? hs + '-' + as : as + '-' + hs });
+  });
+  var added = 0;
+  withLock_(function () {
+    var res = getState_('results');
+    for (var pass = 0; pass < ROUNDS; pass++) {          // repeat so a new R1 result can unlock its R2 match
+      var changed = false;
+      finished.forEach(function (m) {
+        for (var r = 1; r <= ROUNDS; r++) for (var i = 0; i < cnt_(r); i++) {
+          var pl = actual_(r, i, res);
+          if (!((pl[0] === m.a && pl[1] === m.b) || (pl[0] === m.b && pl[1] === m.a))) continue;
+          var k = r + '-' + i;
+          if (res.w[k] != null && !res.a[k]) return;      // typed in by hand: leave it
+          var s = validScore_(r, m.s) ? m.s : '';
+          if (res.w[k] !== m.w || res.s[k] !== s) { res.w[k] = m.w; res.s[k] = s; res.a[k] = 1; added++; changed = true; }
+          return;
+        }
+      });
+      if (!changed) break;
+    }
+    var clean = cleanResults_(res);
+    clean.a = {};
+    Object.keys(res.a).forEach(function (k) { if (clean.w[k] != null) clean.a[k] = 1; });
+    setState_('results', clean);
+  });
+  return { added: added, unmatched: Object.keys(unmatched).slice(0, 20) };
+}
+
+// "Littler, Luke" -> "luke littler"; accents, apostrophes and hyphens ignored.
+function normName_(s) {
+  s = String(s || '');
+  if (s.indexOf(',') > 0) { var parts = s.split(','); s = parts.slice(1).join(' ') + ' ' + parts[0]; }
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/['’.]/g, '').replace(/[^a-z]+/g, ' ').trim();
+}
+function findPlayer_(apiName, aliases) {
+  if (aliases[apiName]) { var ai = PLAYERS.indexOf(aliases[apiName]); if (ai >= 0) return ai; }
+  var n = normName_(apiName), sorted = n.split(' ').sort().join(' ');
+  for (var i = 0; i < PLAYERS.length; i++) if (normName_(PLAYERS[i]) === n) return i;
+  for (var j = 0; j < PLAYERS.length; j++) if (normName_(PLAYERS[j]).split(' ').sort().join(' ') === sorted) return j;
+  var last = n.split(' ').pop(), hits = [];
+  for (var k = 0; k < PLAYERS.length; k++) if (normName_(PLAYERS[k]).split(' ').pop() === last) hits.push(k);
+  return hits.length === 1 ? hits[0] : null;
+}

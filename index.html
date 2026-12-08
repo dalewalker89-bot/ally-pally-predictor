@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ally Pally Predictor</title>
   <meta name="description" content="Predict every match at the PDC World Darts Championship with your mates.">
-  <meta name="theme-color" content="#131313">
+  <meta name="theme-color" content="#1a0b26">
+  <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,29 +16,28 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <header>
-    <div class="hd">
-      <img src="icons/favicon.svg" alt="" width="52" height="52">
-      <div><h1>Ally Pally Predictor</h1><p>PDC World Darts Championship 2026/27 · 11 Dec – 3 Jan</p></div>
-      <div class="cd" id="cd"></div>
+  <header class="hero">
+    <div class="spot" aria-hidden="true"></div>
+    <div class="board" id="board" aria-hidden="true"></div>
+    <div class="hero-in">
+      <h1>Ally Pally<br>Predictor</h1>
+      <p class="tag">PDC World Darts Championship, 11 December to 3 January</p>
+      <div class="clock" id="cd" aria-live="polite"></div>
     </div>
   </header>
-  <nav id="nav" hidden>
-    <div id="tabs">
-      <button data-act="tab" data-v="picks" class="on">My picks</button>
-      <button data-act="tab" data-v="results">Results</button>
-      <button data-act="tab" data-v="table">Table</button>
-      <button data-act="tab" data-v="rules">More</button>
+  <nav class="tabs" id="nav" hidden>
+    <div class="tabs-in" id="tabs">
+      <button data-act="tab" data-v="picks" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" class="f"/></svg><span>My picks</span></button>
+      <button data-act="tab" data-v="results"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span>Results</span></button>
+      <button data-act="tab" data-v="table"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/></svg><span>Table</span></button>
+      <button data-act="tab" data-v="rules"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.4" class="f"/><circle cx="12" cy="12" r="1.4" class="f"/><circle cx="18" cy="12" r="1.4" class="f"/></svg><span>More</span></button>
     </div>
   </nav>
-  <main>
-    <p class="cdm" id="cdm"></p>
-    <div id="app"><p class="empty">Loading…</p></div>
-  </main>
+  <main id="app"><p class="empty">Loading…</p></main>
   <script src="config.js"></script>
   <script src="js/app.js"></script>
 </body>
