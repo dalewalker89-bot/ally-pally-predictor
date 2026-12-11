@@ -1,6 +1,6 @@
 /* Offline shell. Files come from the network first so updates show straight away; the cache covers no signal.
    Bump VERSION when you change the file list. */
-const VERSION = 'predictor-v3';
+const VERSION = 'predictor-v4';
 const SHELL = ['./', 'index.html', 'config.js', 'css/app.css', 'js/app.js', 'manifest.webmanifest', 'icons/favicon.svg', 'icons/icon-180.png'];
 
 self.addEventListener('install', e => {

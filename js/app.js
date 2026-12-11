@@ -141,7 +141,7 @@ function softRender() { const a = document.activeElement; if (!a || !['nick', 'n
 function signOut() { S.token = ''; S.meId = null; S.players = []; S.loaded = false; LS.del('app.token'); render(); }
 
 /* ----------------------------------------------------------------- views */
-const DART = '<svg class="dart" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21l9-9" stroke="#f7f2ff" stroke-width="2" stroke-linecap="round"/><path d="M12 12l3.2-3.2" stroke="#f0283f" stroke-width="3.4" stroke-linecap="round"/><path d="M15.5 8.5l2.2-2.2M17 4l3 3M16 3.5l4.5 4.5" stroke="#f5c04a" stroke-width="1.6" stroke-linecap="round"/></svg>';
+const DART = '<svg class="dart" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21l9-9" stroke="#f1f7f2" stroke-width="2" stroke-linecap="round"/><path d="M12 12l3.2-3.2" stroke="#f0283f" stroke-width="3.4" stroke-linecap="round"/><path d="M15.5 8.5l2.2-2.2M17 4l3 3M16 3.5l4.5 4.5" stroke="#f5c04a" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const CUP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/></svg>';
 
 function rail(e, mode) {
@@ -299,13 +299,13 @@ function drawBoard() {
   const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
   const c = 200, pt = (r, a) => [c + r * Math.cos(a), c + r * Math.sin(a)].map(v => v.toFixed(2)).join(' ');
   const sector = (r0, r1, a0, a1, fill) => `<path d="M${pt(r1, a0)}A${r1} ${r1} 0 0 1 ${pt(r1, a1)}L${pt(r0, a1)}A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z" fill="${fill}"/>`;
-  let s = `<svg viewBox="0 0 400 400"><defs><radialGradient id="lit" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><circle cx="200" cy="200" r="199" fill="#120a14"/><circle cx="200" cy="200" r="199" fill="none" stroke="#3a2a44" stroke-width="2"/>`;
+  let s = `<svg viewBox="0 0 400 400"><defs><radialGradient id="lit" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><circle cx="200" cy="200" r="199" fill="#0c120e"/><circle cx="200" cy="200" r="199" fill="none" stroke="#2b3f33" stroke-width="2"/>`;
   ORDER.forEach((n, i) => {
     const a0 = (-90 - 9 + i * 18) * Math.PI / 180, a1 = a0 + 18 * Math.PI / 180, dark = i % 2 === 0;
     const single = dark ? '#18121c' : '#ead9a8', ring = dark ? '#d8263a' : '#14935a';
     s += sector(160, 170, a0, a1, ring) + sector(107, 160, a0, a1, single) + sector(97, 107, a0, a1, ring) + sector(16, 97, a0, a1, single);
     const [x, y] = pt(184, (a0 + a1) / 2).split(' ');
-    s += `<text x="${x}" y="${y}" fill="#f7f2ff" font-family="Archivo, Arial Narrow, sans-serif" font-stretch="62%" font-weight="800" font-size="22" text-anchor="middle" dominant-baseline="central">${n}</text>`;
+    s += `<text x="${x}" y="${y}" fill="#f1f7f2" font-family="Archivo, Arial Narrow, sans-serif" font-stretch="62%" font-weight="800" font-size="22" text-anchor="middle" dominant-baseline="central">${n}</text>`;
   });
   s += '<circle cx="200" cy="200" r="16" fill="#14935a"/><circle cx="200" cy="200" r="6.4" fill="#d8263a"/>';
   [6.4, 16, 97, 107, 160, 170].forEach(r => { s += `<circle cx="200" cy="200" r="${r}" fill="none" stroke="#cfc6b4" stroke-opacity=".55" stroke-width=".8"/>`; });
