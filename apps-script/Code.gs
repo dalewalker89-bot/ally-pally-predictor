@@ -395,7 +395,7 @@ function syncResults(force) {
   var events = [];
   for (var d = 0; d < dates.length; d++) {
     sync.calls = (sync.calls || 0) + 1;
-    var resp = UrlFetchApp.fetch(SR_BASE + '/schedules/' + dates[d] + '/summaries.json', { headers: { 'x-api-key': key }, muteHttpExceptions: true });
+    var resp = UrlFetchApp.fetch(SR_BASE + '/schedules/' + dates[d] + '/summaries.json?api_key=' + encodeURIComponent(key), { headers: { 'x-api-key': key }, muteHttpExceptions: true });
     var code = resp.getResponseCode();
     if (code !== 200) return done(false, 'Sportradar answered ' + code + (code === 403 ? ': key invalid, trial ended or limit reached.' : '.'));
     var body = parse_(resp.getContentText());
