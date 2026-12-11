@@ -29,7 +29,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
-const S = { token: LS.get('app.token', ''), adminKey: LS.get('app.admin', ''), meId: null, players: [], results: { w: {}, s: {}, a: {} }, sync: {}, locks: {}, loaded: false, error: '', skew: 0 };
+const S = { token: LS.get('app.token', ''), adminKey: LS.get('app.admin', ''), meId: null, players: [], results: { w: {}, s: {}, a: {}, t: {} }, times: {}, live: {}, sync: {}, locks: {}, loaded: false, error: '', skew: 0 };
 let mine = { name: '', pre: {}, roll: {}, tb: '' };
 let saveState = '';
 const view = { tab: 'picks', mode: 'pre', round: 1, tmode: 'all', viewing: null, auth: 'join', resetFor: null };
@@ -37,6 +37,17 @@ const view = { tab: 'picks', mode: 'pre', round: 1, tmode: 'all', viewing: null,
 const now = () => Date.now() + S.skew;
 const lockAt = key => new Date(S.locks[key] || DEF_LOCKS[key]).getTime();
 const isLocked = key => now() >= lockAt(key);
+// Round-by-round picks lock match by match (mirrors rollLock_ in Code.gs).
+function rollLock(k) {
+  const r = +k.split('-')[0];
+  if (S.results.w[k] != null || S.live[k]) return 0;
+  if (!(S.sync && S.sync.on)) return lockAt(r);
+  if (S.times[k]) return new Date(S.times[k]).getTime();
+  return r < 7 ? lockAt(r + 1) : lockAt(7) + 6 * 36e5;
+}
+const rollLocked = k => now() >= rollLock(k);
+const fmtShort = ms => fmt(ms);
+const fmtTime = ms => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const isAdmin = () => !!S.adminKey;
 
 /* ------------------------------------------------------------- bracket */
@@ -44,22 +55,22 @@ const actual = (r, i, res = S.results) => r === 1 ? [2 * i, 2 * i + 1] : [res.w[
 const predicted = (e, r, i) => r === 1 ? [2 * i, 2 * i + 1] : [e.pre[K(r - 1, 2 * i)], e.pre[K(r - 1, 2 * i + 1)]];
 function validatePre(e) { for (let r = 1; r <= 7; r++) for (let i = 0; i < CNT(r); i++) { const k = K(r, i), v = e.pre[k]; if (v != null && !predicted(e, r, i).includes(v)) delete e.pre[k]; } }
 function validateRes(res) { for (let r = 1; r <= 7; r++) for (let i = 0; i < CNT(r); i++) { const k = K(r, i), v = res.w[k]; if (v != null && !actual(r, i, res).includes(v)) { delete res.w[k]; delete res.s[k]; } } }
-function deadSet() { const d = new Set(); for (let r = 1; r <= 7; r++) for (let i = 0; i < CNT(r); i++) { const w = S.results.w[K(r, i)]; if (w == null) continue; actual(r, i).forEach(p => { if (p != null && p !== w) d.add(p); }); } return d; }
+function deadSet(res = S.results) { const d = new Set(); for (let r = 1; r <= 7; r++) for (let i = 0; i < CNT(r); i++) { const w = res.w[K(r, i)]; if (w == null) continue; actual(r, i, res).forEach(p => { if (p != null && p !== w) d.add(p); }); } return d; }
 const norm = e => Object.assign({ name: '', pre: {}, roll: {}, tb: '' }, e || {}, { pre: (e && e.pre) || {}, roll: (e && e.roll) || {} });
 const entryOf = id => id === S.meId ? mine : norm(S.players.find(p => p.id === id));
 const nameOf = id => (entryOf(id).name || '').trim() || 'Someone';
 
-function score(e, dead) {
+function score(e, dead, res = S.results) {
   const o = { pre: 0, preC: 0, left: 0, tb: false, roll: 0, rollC: 0, ex: 0 };
   for (let r = 1; r <= 7; r++) for (let i = 0; i < CNT(r); i++) {
-    const k = K(r, i), v = e.pre[k]; if (v == null) continue; const w = S.results.w[k];
+    const k = K(r, i), v = e.pre[k]; if (v == null) continue; const w = res.w[k];
     if (w != null) { if (v === w) { o.pre += PTS[r]; o.preC++; } } else if (!dead.has(v)) o.left += PTS[r];
   }
-  o.tb = !!(e.tb && S.results.s['7-0'] && e.tb === S.results.s['7-0']);
+  o.tb = !!(e.tb && res.s['7-0'] && e.tb === res.s['7-0']);
   for (const k in e.roll) {
-    const [r, i] = k.split('-').map(Number), p = e.roll[k], w = S.results.w[k];
-    if (w == null || !p || !actual(r, i).includes(p.w)) continue;
-    if (p.w === w) { o.roll += PTS[r]; o.rollC++; if (p.s && p.s === S.results.s[k]) { o.roll += BON[r]; o.ex++; } }
+    const [r, i] = k.split('-').map(Number), p = e.roll[k], w = res.w[k];
+    if (w == null || !p || !actual(r, i, res).includes(p.w)) continue;
+    if (p.w === w) { o.roll += PTS[r]; o.rollC++; if (p.s && p.s === res.s[k]) { o.roll += BON[r]; o.ex++; } }
   }
   o.total = o.pre + o.roll; return o;
 }
@@ -105,7 +116,9 @@ function demo(action, q) {
 
 function apply(data) {
   S.meId = data.meId; S.players = data.players || []; S.locks = data.locks || {};
-  S.results = { w: (data.results && data.results.w) || {}, s: (data.results && data.results.s) || {}, a: (data.results && data.results.a) || {} };
+  const R = data.results || {};
+  S.results = { w: R.w || {}, s: R.s || {}, a: R.a || {}, t: R.t || {} };
+  S.times = data.times || {}; S.live = data.live || {};
   S.sync = data.sync || {};
   if (data.serverTime) S.skew = new Date(data.serverTime).getTime() - Date.now();
   if (!meSave.dirty) mine = clone(norm(S.players.find(p => p.id === S.meId)));
@@ -158,10 +171,24 @@ function rail(e, mode) {
   }
   return h + '</div>';
 }
+// How the group picked one match. kind 'pre' = bracket entry, 'roll' = round by round. Only once picks are visible.
+function backing(k, kind) {
+  if (kind === 'pre' ? !isLocked('pre') : !rollLocked(k)) return null;
+  const c = {}; let total = 0;
+  S.players.forEach(pl => { const e = entryOf(pl.id), v = kind === 'pre' ? e.pre[k] : (e.roll[k] || {}).w; if (v != null) { c[v] = (c[v] || 0) + 1; total++; } });
+  return total >= 2 ? { c, total } : null;
+}
 function card(r, i, pl, o) {
   const k = K(r, i), w = S.results.w[k], s = S.results.s[k], acts = actual(r, i);
   const [ws, ls] = (s || '').split('-');
-  const head = w != null ? `<span>${S.results.a && S.results.a[k] ? '<span class="feed">Result from live feed</span>' : 'Result'}</span>` : `<span>${o.hint || ''}</span>`;
+  const lv = w == null && S.live[k] ? S.live[k] : null;
+  const back = o.backing ? backing(k, o.backing) : null;
+  let head;
+  if (w != null) {
+    const shock = back && back.total >= 3 && (back.c[w] || 0) / back.total <= 0.34;
+    head = shock ? `<span class="shock">Shock result: ${back.c[w] || 0} of ${back.total} backed it</span>` : `<span>${S.results.a && S.results.a[k] ? '<span class="feed">Result from live feed</span>' : 'Result'}</span>`;
+  } else if (lv) head = `<span class="livep"><i></i>Live, updated ${fmtTime(new Date(lv.at).getTime())}</span>`;
+  else head = `<span>${o.hint || ''}</span>`;
   let rows = pl.map(p => {
     if (p == null) return '<div class="pl tbd"><span class="sd"></span><span class="nm">To be decided</span></div>';
     const inMatch = acts.includes(p), lost = w != null && p !== w && inMatch, out = o.dead && o.dead.has(p) && !lost && p !== w;
@@ -169,12 +196,13 @@ function card(r, i, pl, o) {
     if (view.flash === k + ':' + p) cls.push('hit');
     let tail = '';
     if (w != null && s && inMatch) tail += `<span class="sets">${p === w ? ws : ls}</span>`;
+    else if (lv && inMatch) tail += `<span class="sets live">${p === lv.h ? lv.hs : lv.as}</span>`;
     if (o.pick === p && o.mark) {
       if (w != null) tail += p === w ? `<span class="pts ok">+${PTS[r] + (o.score && o.score === s ? BON[r] : 0)}</span>` : '<span class="pts no">0</span>';
       else if (out) tail += '<span class="pts no">Out</span>';
     }
     if (tail && !tail.startsWith('<span class="sets"')) tail = tail.replace('<span class="pts', '<span style="margin-left:auto" class="pts');
-    return `<button class="${cls.join(' ')}" data-act="${o.act}" data-r="${r}" data-i="${i}" data-p="${p}" ${o.dis ? 'disabled' : ''}>${DART}<span class="sd">${SEED[p] || ''}</span><span class="nm">${esc(P[p])}</span>${tail}</button>`;
+    return `<button class="${cls.join(' ')}" data-act="${o.act}" data-r="${r}" data-i="${i}" data-p="${p}" ${o.dis ? 'disabled' : ''}>${DART}<span class="sd">${SEED[p] || ''}</span><span class="nmw"><span class="nm">${esc(P[p])}</span>${back ? `<span class="cnt">${back.c[p] || 0} of ${back.total} ${o.backing === 'pre' ? 'backed' : 'picked'}</span>` : ''}</span>${tail}</button>`;
   }).join('');
   if (o.scores && o.pick != null) {
     if (o.dis) rows += o.score ? `<div class="sc"><span>${o.label}</span><b class="chip on" style="display:grid;place-items:center">${esc(o.score)}</b></div>` : '';
@@ -219,24 +247,27 @@ function picksView() {
     h += grid(r, i => card(r, i, predicted(e, r, i), { act: 'pick', pick: e.pre[K(r, i)], dis, mark: true, dead }));
     if (r === 7) h += `<label class="fld tb"><span>Tie-break: set score of the final</span><select id="tb" ${dis ? 'disabled' : ''}><option value="">Pick a score</option>${scoreOpts(7).map(x => `<option ${e.tb === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
   } else {
-    h += `<p class="sub">${locked ? 'Locked.' : `Locks ${fmt(lockAt(r))}.`} Real matchups only. <b>${PTS[r]}</b> for the winner, <b>+${BON[r]}</b> for the exact set score (best of ${2 * WIN[r] - 1}).</p>`;
-    if (vid && !locked) return h + `<p class="empty">Hidden until ${RN[r]} picks lock on ${fmt(lockAt(r))}.</p>`;
+    const feed = S.sync && S.sync.on;
+    h += `<p class="sub">${feed ? 'Each match locks when it starts.' : (locked ? 'Locked.' : `Locks ${fmt(lockAt(r))}.`)} Real matchups only. <b>${PTS[r]}</b> for the winner, <b>+${BON[r]}</b> for the exact set score (best of ${2 * WIN[r] - 1}).${vid ? ' Their picks show as each match starts.' : ''}</p>`;
     let any = false; for (let i = 0; i < CNT(r); i++) { const a = actual(r, i); if (a[0] != null || a[1] != null) any = true; }
     if (!any) return h + `<p class="empty">${RN[r]} matchups appear here as ${RN[r - 1]} results come in.</p>`;
-    h += grid(r, i => { const p = e.roll[K(r, i)] || {}, a = actual(r, i), ok = a[0] != null && a[1] != null;
-      return card(r, i, a, { act: 'rpick', pick: p.w, score: p.s, dis: dis || !ok, mark: true, scores: true, sact: 'rscore', label: 'Set score' }); });
+    h += grid(r, i => {
+      const k = K(r, i), p = e.roll[k] || {}, a = actual(r, i), ok = a[0] != null && a[1] != null, shut = rollLocked(k);
+      const hint = !ok ? '' : shut ? (vid && !p.w ? 'No pick' : 'Locked') : S.times[k] ? 'Locks ' + fmtShort(new Date(S.times[k]).getTime()) : feed ? 'Open until it starts' : 'Locks ' + fmtShort(lockAt(r));
+      return card(r, i, a, { act: 'rpick', pick: p.w, score: p.s, dis: !!vid || shut || !ok, mark: true, scores: true, sact: 'rscore', label: 'Set score', hint, backing: 'roll' });
+    });
   }
   return h;
 }
 
 function resultsView() {
   const r = view.round, ed = isAdmin(), sy = S.sync || {};
-  let h = `<h2>Results</h2><p class="sub">${sy.on ? 'Results arrive from the live feed every 30 minutes during play.' : 'Entered by the scorer as matches finish.'}${ed ? ' Scorer mode: tap a winner, then the set score, to add or correct one by hand. Your entries always win over the feed.' : ''}</p>`;
+  let h = `<h2>Results</h2><p class="sub">${sy.on ? 'Results and live scores arrive from the feed every 30 minutes during play.' : 'Entered by the scorer as matches finish.'}${isLocked('pre') ? ' Under each player: how many of the group backed them in their bracket.' : ''}${ed ? ' Scorer mode: tap a winner, then the set score, to add or correct one by hand. Your entries always win over the feed.' : ''}</p>`;
   if (ed) h += `<p class="ss" id="ss">${esc(saveState)}</p>`;
   h += rail(mine, 'res') + `<h2>${RN[r]}</h2>`;
   let any = false; for (let i = 0; i < CNT(r); i++) { const a = actual(r, i); if (a[0] != null || a[1] != null) any = true; }
   if (!any) return h + `<p class="empty">No ${RN[r]} matchups yet.</p>`;
-  return h + grid(r, i => { const k = K(r, i), a = actual(r, i); return card(r, i, a, { act: 'res', pick: S.results.w[k], score: S.results.s[k], dis: !ed || a[0] == null || a[1] == null, scores: ed, sact: 'ress', label: 'Sets' }); });
+  return h + grid(r, i => { const k = K(r, i), a = actual(r, i); return card(r, i, a, { act: 'res', pick: S.results.w[k], score: S.results.s[k], dis: !ed || a[0] == null || a[1] == null, scores: ed, sact: 'ress', label: 'Sets', backing: 'pre', hint: S.times[k] && S.results.w[k] == null ? fmtShort(new Date(S.times[k]).getTime()) : '' }); });
 }
 
 function tableView() {
@@ -247,6 +278,7 @@ function tableView() {
   rows.sort((a, b) => { const A = pk(a), B = pk(b); for (let j = 0; j < 3; j++) if (A[j] !== B[j]) return B[j] - A[j]; return a.name.localeCompare(b.name); });
   const fin = S.results.w['7-0'];
   let h = `<h2>${fin != null ? 'Final table' : 'The table'}</h2><p class="sub">${fin != null ? `${esc(P[fin])} won the title ${esc(S.results.s['7-0'] || '')}. Closest predictor takes it.` : 'Combined score across both entries decides who was closest.'}</p>`;
+  h += recap();
   h += `<div class="seg three">${[['all', 'Combined', 'Both entries'], ['pre', 'Bracket', 'Before it starts'], ['roll', 'Rolling', 'Round by round']].map(([v, a, b]) => `<button data-act="tmode" data-v="${v}" class="${tm === v ? 'on' : ''}"><b>${a}</b><small>${b}</small></button>`).join('')}</div>`;
   if (!rows.length) return h + '<p class="empty">No one has joined yet.</p>';
   if (rows.length >= 3 && val(rows[2]) > 0) {
@@ -263,6 +295,37 @@ function tableView() {
     h += `<tr data-act="viewp" data-id="${esc(x.id)}" class="${j === 0 ? 'lead' : ''}"><td class="pos">${j + 1}</td><td>${esc(x.name)}${x.id === S.meId ? ' <span class="you">you</span>' : ''}</td>${c}</tr>`;
   });
   return h + '</tbody></table></div><p class="sub" style="margin-top:12px">Tap a name to see their picks. Picks stay hidden until each lock passes. Ties go to exact scores (or the final tie-break), then most correct winners.</p>';
+}
+
+// Round-up of the latest day with results: top scorer, biggest climber, shock of the day.
+function recap() {
+  const t = S.results.t || {}, keys = Object.keys(t).filter(k => S.results.w[k] != null);
+  if (!keys.length || S.players.length < 2) return '';
+  const dayOf = k => new Date(t[k]).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+  const day = keys.map(dayOf).sort().pop(), todays = keys.filter(k => dayOf(k) === day);
+  const before = { w: Object.assign({}, S.results.w), s: Object.assign({}, S.results.s) };
+  todays.forEach(k => { delete before.w[k]; delete before.s[k]; });
+  const deadB = deadSet(before), deadA = deadSet();
+  const rows = S.players.map(p => { const e = entryOf(p.id); return { id: p.id, name: nameOf(p.id), b: score(e, deadB, before).total, a: score(e, deadA).total }; });
+  const rank = (x, f) => 1 + rows.filter(y => f(y) > f(x)).length;
+  rows.forEach(x => { x.gain = x.a - x.b; x.climb = rank(x, y => y.b) - rank(x, y => y.a); });
+  const lines = [];
+  const top = Math.max(...rows.map(x => x.gain));
+  if (top > 0) { const who = rows.filter(x => x.gain === top).map(x => x.name); lines.push(`<b>Top scorer:</b> ${esc(who.slice(0, 3).join(', '))} with +${top}`); }
+  const up = Math.max(...rows.map(x => x.climb));
+  if (up > 0) { const who = rows.filter(x => x.climb === up).map(x => x.name); lines.push(`<b>Biggest climber:</b> ${esc(who.slice(0, 3).join(', '))}, up ${up} place${up > 1 ? 's' : ''}`); }
+  let shock = null;
+  todays.forEach(k => {
+    const w = S.results.w[k], [r, i] = k.split('-').map(Number), loser = actual(r, i).find(p => p !== w);
+    const callers = S.players.filter(p => { const e = entryOf(p.id); return e.pre[k] === w || (e.roll[k] || {}).w === w; });
+    if (!shock || callers.length < shock.callers.length) shock = { k, w, loser, callers };
+  });
+  if (shock && shock.callers.length / S.players.length <= 0.34) {
+    const names = shock.callers.map(p => nameOf(p.id));
+    lines.push(`<b>Shock of the day:</b> ${esc(P[shock.w])} beat ${esc(P[shock.loser])} ${esc(S.results.s[shock.k] || '')}. ${names.length ? 'Called by ' + esc(names.slice(0, 4).join(', ')) + '.' : 'Nobody saw it coming.'}`);
+  }
+  const label = new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  return `<div class="recap"><h3>${esc(label)}</h3><p class="sub">${todays.length} result${todays.length > 1 ? 's' : ''} in.</p>${lines.length ? '<ul>' + lines.map(l => `<li>${l}</li>`).join('') + '</ul>' : ''}</div>`;
 }
 
 function rulesView() {
@@ -371,7 +434,7 @@ document.addEventListener('click', async ev => {
   else if (a === 'clearr') { for (let j = 0; j < CNT(view.round); j++) delete mine.pre[K(view.round, j)]; validatePre(mine); meSave.touch(); }
   else if (a === 'rpick') { const c = mine.roll[k]; if (c && c.w === p) delete mine.roll[k]; else { mine.roll[k] = { w: p, s: '' }; flash(k, p); } meSave.touch(); }
   else if (a === 'rscore') { const c = mine.roll[k]; if (!c) return; c.s = c.s === b.dataset.s ? '' : b.dataset.s; meSave.touch(); }
-  else if (a === 'res') { if (S.results.w[k] === p) { delete S.results.w[k]; delete S.results.s[k]; } else { S.results.w[k] = p; S.results.s[k] = ''; } delete S.results.a[k]; validateRes(S.results); resSave.touch(); }
+  else if (a === 'res') { if (S.results.w[k] === p) { delete S.results.w[k]; delete S.results.s[k]; } else { S.results.w[k] = p; S.results.s[k] = ''; } delete S.results.a[k]; S.results.t[k] = new Date().toISOString(); validateRes(S.results); resSave.touch(); }
   else if (a === 'ress') { S.results.s[k] = S.results.s[k] === b.dataset.s ? '' : b.dataset.s; delete S.results.a[k]; resSave.touch(); }
   else if (a === 'syncnow') {
     b.disabled = true; b.textContent = 'Checking…';

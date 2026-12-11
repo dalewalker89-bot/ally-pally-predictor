@@ -129,17 +129,16 @@ var ACTIONS = {
         if ('tb' in q) tb = validScore_(7, q.tb) ? q.tb : '';
       }
       if (q.roll) {
-        var inRoll = q.roll;
-        for (var rd = 1; rd <= ROUNDS; rd++) {
-          if (now >= lockAt_(locks, String(rd))) continue; // locked: keep what's stored
-          Object.keys(roll).forEach(function (k) { if (k.split('-')[0] === String(rd)) delete roll[k]; });
-          for (var i = 0; i < cnt_(rd); i++) {
-            var k = rd + '-' + i, p = inRoll[k];
-            if (!p || !isInt_(p.w)) continue;
-            var a = actual_(rd, i, res);
-            if (a[0] == null || a[1] == null || a.indexOf(p.w) < 0) continue;
-            roll[k] = { w: p.w, s: validScore_(rd, p.s) ? p.s : '' };
-          }
+        var inRoll = q.roll, ctx = lockCtx_();
+        for (var rd = 1; rd <= ROUNDS; rd++) for (var i = 0; i < cnt_(rd); i++) {
+          var k = rd + '-' + i;
+          if (now >= rollLock_(k, ctx)) continue;              // this match has started: keep what's stored
+          delete roll[k];
+          var p = inRoll[k];
+          if (!p || !isInt_(p.w)) continue;
+          var a = actual_(rd, i, res);
+          if (a[0] == null || a[1] == null || a.indexOf(p.w) < 0) continue;
+          roll[k] = { w: p.w, s: validScore_(rd, p.s) ? p.s : '' };
         }
       }
       if ('name' in q && q.name) {
@@ -161,9 +160,13 @@ var ACTIONS = {
   setResults: function (q) {
     admin_(q.adminKey);
     return withLock_(function () {
-      var old = getState_('results'), next = cleanResults_(q.results || {});
-      next.a = {};
-      Object.keys(old.a).forEach(function (k) { if (next.w[k] === old.w[k] && next.s[k] === old.s[k]) next.a[k] = 1; });
+      var old = getState_('results'), next = cleanResults_(q.results || {}), stamp = new Date().toISOString();
+      next.a = {}; next.t = {};
+      Object.keys(next.w).forEach(function (k) {
+        var same = next.w[k] === old.w[k] && next.s[k] === old.s[k];
+        if (same && old.a[k]) next.a[k] = 1;
+        next.t[k] = (next.w[k] === old.w[k] && old.t[k]) || stamp;
+      });
       setState_('results', next);
       return snapshot_(tokenId_(q.token));
     });
@@ -212,21 +215,21 @@ var ACTIONS = {
 
 // Everything the app needs. Other people's picks are only sent once the relevant lock has passed.
 function snapshot_(meId) {
-  var locks = locks_(), now = Date.now(), res = getState_('results');
+  var locks = locks_(), now = Date.now(), ctx = lockCtx_(), res = ctx.res;
   var preOpen = now >= lockAt_(locks, 'pre');
   var players = players_().rows.map(function (r) {
     var pre = parse_(r.pre), roll = parse_(r.roll), mine = r.id === meId;
     var out = { id: r.id, name: r.name, updated: r.updated, preN: Object.keys(pre).length, rollN: Object.keys(roll).length };
     if (mine || preOpen) { out.pre = pre; out.tb = r.tb || ''; }
     var vis = {};
-    Object.keys(roll).forEach(function (k) { if (mine || now >= lockAt_(locks, k.split('-')[0])) vis[k] = roll[k]; });
+    Object.keys(roll).forEach(function (k) { if (mine || now >= rollLock_(k, ctx)) vis[k] = roll[k]; });
     out.roll = vis;
     return out;
   });
   var fullLocks = {};
   Object.keys(DEFAULT_LOCKS).forEach(function (k) { fullLocks[k] = new Date(lockAt_(locks, k)).toISOString(); });
   var sync = getState_('sync');
-  return { meId: meId, players: players, results: res, locks: fullLocks, sync: { on: !!PropertiesService.getScriptProperties().getProperty('SPORTRADAR_KEY'), last: sync.last || '', ok: sync.ok !== false, msg: sync.msg || '', calls: sync.calls || 0, unmatched: sync.unmatched || [] }, serverTime: new Date().toISOString() };
+  return { meId: meId, players: players, results: res, locks: fullLocks, times: ctx.times, live: ctx.live, sync: { on: !!PropertiesService.getScriptProperties().getProperty('SPORTRADAR_KEY'), last: sync.last || '', ok: sync.ok !== false, msg: sync.msg || '', calls: sync.calls || 0, unmatched: sync.unmatched || [] }, serverTime: new Date().toISOString() };
 }
 
 /* -------------------------------------------------------------- bracket */
@@ -289,10 +292,10 @@ function getState_(key) {
   var vals = stateSheet_().getDataRange().getValues();
   for (var j = 1; j < vals.length; j++) if (vals[j][0] === key) {
     var v = parse_(vals[j][1]);
-    if (key === 'results') { v.w = v.w || {}; v.s = v.s || {}; v.a = v.a || {}; }
+    if (key === 'results') { v.w = v.w || {}; v.s = v.s || {}; v.a = v.a || {}; v.t = v.t || {}; }
     return v;
   }
-  return key === 'results' ? { w: {}, s: {}, a: {} } : {};
+  return key === 'results' ? { w: {}, s: {}, a: {}, t: {} } : {};
 }
 function setState_(key, obj) {
   var sh = stateSheet_(), vals = sh.getDataRange().getValues();
@@ -301,6 +304,21 @@ function setState_(key, obj) {
 }
 function locks_() { return getState_('locks'); }
 function lockAt_(locks, key) { return new Date(locks[key] || DEFAULT_LOCKS[key]).getTime(); }
+
+// Round-by-round picks lock match by match. With the results feed on, a match locks at its scheduled start
+// (from the feed), or as soon as it is live or has a result. Until the feed knows its start time it stays
+// open, but never past the next round's lock. With the feed off, every match locks with its round.
+function lockCtx_() {
+  return { locks: locks_(), res: getState_('results'), times: getState_('times'), live: getState_('live'),
+           feed: !!PropertiesService.getScriptProperties().getProperty('SPORTRADAR_KEY') };
+}
+function rollLock_(k, c) {
+  var r = Number(k.split('-')[0]);
+  if (c.res.w[k] != null || c.live[k]) return 0;
+  if (!c.feed) return lockAt_(c.locks, String(r));
+  if (c.times[k]) return new Date(c.times[k]).getTime();
+  return r < ROUNDS ? lockAt_(c.locks, String(r + 1)) : lockAt_(c.locks, '7') + 6 * 36e5;
+}
 
 /* --------------------------------------------------------------- helpers */
 
@@ -387,7 +405,8 @@ function syncResults(force) {
   var dates = [];
   var day = function (offset) { return Utilities.formatDate(new Date(now.getTime() + offset * 864e5), 'Europe/London', 'yyyy-MM-dd'); };
   if (hour >= 12) dates.push(day(0));                       // afternoon and evening sessions
-  else if (hour < 2 || (hour === 10 && min < 30)) dates.push(day(-1));  // late finishes, plus a morning sweep
+  else if (hour < 2) dates.push(day(-1));                                 // late finishes
+  else if (hour === 10 && min < 30) dates.push(day(-1), day(0));          // morning sweep: last night, plus today's start times
   else if (force) dates.push(day(0), day(-1));
   if (!dates.length) return sync;
   if ((sync.calls || 0) + dates.length > SR_CALL_CAP) return done(false, 'Stopped to stay inside the trial limit (' + sync.calls + ' calls used). Enter results by hand.');
@@ -409,44 +428,56 @@ function syncResults(force) {
 
 function applySummaries_(events) {
   var aliases = parse_(PropertiesService.getScriptProperties().getProperty('SR_ALIASES'));
-  var unmatched = {}, finished = [];
+  var unmatched = {}, evs = [], nowIso = new Date().toISOString();
   events.forEach(function (ev) {
     var se = ev.sport_event || {}, st = ev.sport_event_status || {}, ctx = se.sport_event_context || {};
     var comp = ((ctx.competition && ctx.competition.name) || '') + ' ' + ((ctx.season && ctx.season.name) || '');
     if (!/world championship/i.test(comp) || /women|youth|junior|senior|wdf|bdo/i.test(comp)) return;
-    if (['closed', 'ended'].indexOf(st.status) < 0 || !st.winner_id) return;
     var cs = se.competitors || [], home = null, away = null;
+    if (cs.length < 2) return;                                // players not decided yet
     cs.forEach(function (c) {
       var idx = findPlayer_(c.name, aliases);
       if (idx == null) unmatched[c.name] = 1;
       if (c.qualifier === 'home') home = { id: c.id, idx: idx }; else away = { id: c.id, idx: idx };
     });
     if (!home || !away || home.idx == null || away.idx == null) return;
-    var hs = Number(st.home_score), as = Number(st.away_score), homeWon = st.winner_id === home.id;
-    finished.push({ a: home.idx, b: away.idx, w: homeWon ? home.idx : away.idx, s: homeWon ? hs + '-' + as : as + '-' + hs });
+    var hs = Number(st.home_score || 0), as = Number(st.away_score || 0);
+    var fin = ['closed', 'ended'].indexOf(st.status) >= 0 && !!st.winner_id, homeWon = st.winner_id === home.id;
+    evs.push({ a: home.idx, b: away.idx, start: se.start_time || '', fin: fin, live: st.status === 'live',
+               hs: hs, as: as, w: homeWon ? home.idx : away.idx, s: homeWon ? hs + '-' + as : as + '-' + hs });
   });
   var added = 0;
   withLock_(function () {
-    var res = getState_('results');
-    for (var pass = 0; pass < ROUNDS; pass++) {          // repeat so a new R1 result can unlock its R2 match
+    var res = getState_('results'), times = getState_('times'), live = {};
+    var slot = function (m) {
+      for (var r = 1; r <= ROUNDS; r++) for (var i = 0; i < cnt_(r); i++) {
+        var pl = actual_(r, i, res);
+        if ((pl[0] === m.a && pl[1] === m.b) || (pl[0] === m.b && pl[1] === m.a)) return { k: r + '-' + i, r: r };
+      }
+      return null;
+    };
+    for (var pass = 0; pass < ROUNDS; pass++) {             // repeat so a new R1 result can unlock its R2 match
       var changed = false;
-      finished.forEach(function (m) {
-        for (var r = 1; r <= ROUNDS; r++) for (var i = 0; i < cnt_(r); i++) {
-          var pl = actual_(r, i, res);
-          if (!((pl[0] === m.a && pl[1] === m.b) || (pl[0] === m.b && pl[1] === m.a))) continue;
-          var k = r + '-' + i;
-          if (res.w[k] != null && !res.a[k]) return;      // typed in by hand: leave it
-          var s = validScore_(r, m.s) ? m.s : '';
-          if (res.w[k] !== m.w || res.s[k] !== s) { res.w[k] = m.w; res.s[k] = s; res.a[k] = 1; added++; changed = true; }
-          return;
+      evs.forEach(function (m) {
+        var hit = slot(m); if (!hit) return;
+        var k = hit.k;
+        if (m.start) times[k] = m.start;
+        if (m.live && res.w[k] == null) live[k] = { h: m.a, hs: m.hs, as: m.as, at: nowIso };
+        if (!m.fin) return;
+        if (res.w[k] != null && !res.a[k]) return;            // typed in by hand: leave it
+        var sc = validScore_(hit.r, m.s) ? m.s : '';
+        if (res.w[k] !== m.w || res.s[k] !== sc) {
+          res.w[k] = m.w; res.s[k] = sc; res.a[k] = 1; res.t[k] = m.start || nowIso; added++; changed = true;
         }
       });
       if (!changed) break;
     }
     var clean = cleanResults_(res);
-    clean.a = {};
-    Object.keys(res.a).forEach(function (k) { if (clean.w[k] != null) clean.a[k] = 1; });
+    clean.a = {}; clean.t = {};
+    Object.keys(clean.w).forEach(function (k) { if (res.a[k]) clean.a[k] = 1; if (res.t[k]) clean.t[k] = res.t[k]; delete live[k]; });
     setState_('results', clean);
+    setState_('times', times);
+    setState_('live', live);
   });
   return { added: added, unmatched: Object.keys(unmatched).slice(0, 20) };
 }
