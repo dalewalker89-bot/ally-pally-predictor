@@ -233,7 +233,7 @@ function picksView() {
   if (!LIVE) h += '<div class="note">Demo mode: picks save in this browser only. Add the Apps Script URL to config.js to play for real.</div>';
   if (S.error) h += `<div class="note err">${esc(S.error)}</div>`;
   h += vid ? `<div class="note row"><span>Viewing <b>${esc(nameOf(vid))}</b>'s picks</span><button class="btn" data-act="back">Back to mine</button></div>`
-    : `<div class="eb"><label class="fld"><span>Name on the table</span><input id="nick" maxlength="24" value="${esc(mine.name || '')}"></label><span class="ss" id="ss">${esc(saveState)}</span></div>`;
+    : '';
   h += `<div class="seg">${[['pre', 'Before it starts', isLocked('pre') ? 'Locked' : 'Locks ' + fmt(lockAt('pre'))], ['roll', 'Round by round', 'Pick each round as it comes']].map(([v, a, b]) => `<button data-act="mode" data-v="${v}" class="${m === v ? 'on' : ''}"><b>${a}</b><small>${b}</small></button>`).join('')}</div>`;
   const champ = e.pre['7-0'];
   if (m === 'pre' && champ != null && !(vid && !isLocked('pre'))) h += `<div class="champ">${CUP}<div><small>${vid ? 'Their' : 'Your'} champion</small><b>${esc(P[champ])}</b></div></div>`;
@@ -331,29 +331,41 @@ function recap() {
 function rulesView() {
   const ed = isAdmin(), sy = S.sync || {};
   let h = S.error ? `<div class="note err">${esc(S.error)}</div>` : '';
-  h += `<div class="prose"><h2>Two entries each</h2><ul>
-<li><b>Before it starts:</b> the whole bracket, all 127 matches, locked when the first dart is thrown on ${fmt(lockAt('pre'))}. A busted pick stays busted.</li>
-<li><b>Round by round:</b> once a round's real matchups are known, pick each winner and the set score. Each round locks when it starts.</li>
-<li>The table adds both together, so the closest predictor overall wins.</li></ul></div><h2>Points</h2>
-<div class="scroll"><table class="rt"><thead><tr><th>Round</th><th>Format</th><th class="n">Winner</th><th class="n">Exact score</th><th>Picks lock</th></tr></thead><tbody>`;
+
+  h += `<section class="box"><h2>You</h2>
+  <div class="eb"><label class="fld"><span>Name on the table</span><input id="nick" maxlength="24" value="${esc(mine.name || '')}"></label><span class="ss" id="ss">${esc(saveState)}</span></div>
+  ${LIVE && S.token ? '<button class="btn" data-act="signout">Sign out of this phone</button>' : ''}</section>`;
+
+  h += `<section class="box"><h2>How it works</h2><div class="two">
+  <div class="mini"><h3>Before it starts</h3><p>Pick the whole bracket, all 127 matches, before the first dart on ${fmt(lockAt('pre'))}. A busted pick stays busted.</p></div>
+  <div class="mini"><h3>Round by round</h3><p>Once the real matchups are known, pick each winner and the set score. ${sy.on ? 'Each match locks when it starts.' : 'Each round locks when it starts.'}</p></div></div>
+  <p class="sub" style="margin:12px 0 0">The table adds both entries together. Closest overall wins. Picks stay hidden until they lock.</p></section>`;
+
+  h += `<section class="box"><h2>Points</h2><p class="sub">For each correct winner. The exact set score bonus is for the round-by-round entry and needs the right winner too.</p><div class="ptgrid">`;
   for (let r = 1; r <= 7; r++) {
-    const d = new Date(lockAt(r)), p = n => String(n).padStart(2, '0'), loc = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-    h += `<tr><td>${RN[r]}</td><td>Best of ${2 * WIN[r] - 1} sets</td><td class="n">${PTS[r]}</td><td class="n">+${BON[r]}</td><td class="lk">${ed ? `<input type="datetime-local" data-lock="${r}" value="${loc}" aria-label="${RN[r]} lock time">` : fmt(d)}</td></tr>`;
+    h += `<div class="pt ${r === 7 ? 'fin' : ''}"><div class="ptr">${RN[r]}</div><div class="ptb"><b>${PTS[r]}</b><span>pt${PTS[r] > 1 ? 's' : ''}</span></div><div class="ptx">+${BON[r]} exact score</div><div class="ptf">Best of ${2 * WIN[r] - 1} sets</div><div class="ptf">Starts ${fmt(lockAt(r))}</div></div>`;
   }
-  h += `</tbody></table></div><p class="sub">The exact-score bonus is for the round-by-round entry and needs the right winner. The server enforces every lock.</p>`;
-  h += `<div class="box"><h2>Live results feed</h2>`;
+  h += `</div></section>`;
+
+  h += `<section class="box"><h2>Live results feed</h2>`;
   if (!sy.on) h += `<div class="feedline"><span class="dot off"></span><span>Off. Results are entered by the scorer.</span></div>`;
-  else h += `<div class="feedline"><span class="dot ${sy.ok ? '' : 'bad'}"></span><span>${sy.last ? 'Last checked ' + fmt(new Date(sy.last).getTime()) + '. ' : 'Not checked yet. '}${esc(sy.msg || '')}</span></div>`
+  else h += `<div class="feedline"><span class="dot ${sy.ok ? '' : 'bad'}"></span><span>${sy.last ? 'Last checked ' + fmt(new Date(sy.last).getTime()) + '. ' : 'Not checked yet. '}${esc(sy.msg || '')}</span></div><p class="sub" style="margin:0">Checks every 30 minutes during play, so live scores can be up to half an hour behind.</p>`
     + (ed ? `<p class="sub">${sy.calls || 0} of 1,000 trial calls used.${sy.unmatched && sy.unmatched.length ? ` Names the feed used that didn't match the draw: ${sy.unmatched.map(esc).join(', ')}.` : ''}</p><button class="btn" data-act="syncnow">Check now</button>` : '');
-  h += `</div><div class="box"><h2>Scorer</h2>`;
-  if (!ed) h += `<p class="sub">Enter the scorer key to fix results, move lock times and reset PINs.</p><form id="adminf" class="eb"><label class="fld"><span>Scorer key</span><input name="key" autocomplete="off" autocapitalize="characters"></label><button class="btn" type="submit">Unlock</button></form>`;
+  h += `</section>`;
+
+  h += `<section class="box"><h2>Scorer</h2>`;
+  if (!ed) h += `<p class="sub">Enter the scorer key to fix results, move start times and reset PINs.</p><form id="adminf" class="eb"><label class="fld"><span>Scorer key</span><input name="key" autocomplete="off" autocapitalize="characters"></label><button class="btn" type="submit">Unlock</button></form>`;
   else {
-    h += `<p class="sub">Scorer mode is on for this phone. Lock times above are editable; moving Round 1 also moves the bracket lock.</p>`;
-    if (LIVE) h += S.players.map(p => `<div class="pr"><span>${esc(p.name)}</span>${view.resetFor === p.id ? `<input id="np" inputmode="numeric" maxlength="4" placeholder="New PIN"><button class="btn pri" data-act="pinsave" data-id="${esc(p.id)}">Save PIN</button><button class="btn" data-act="pincancel">Cancel</button>` : `<button class="btn" data-act="pin" data-id="${esc(p.id)}">Reset PIN</button><button class="btn" data-act="remove" data-id="${esc(p.id)}">Remove</button>`}</div>`).join('');
+    h += `<p class="sub">Scorer mode is on for this phone. Moving Round 1 also moves the bracket lock.</p><h3>Round start times</h3><div class="lk">`;
+    for (let r = 1; r <= 7; r++) {
+      const d = new Date(lockAt(r)), p = n => String(n).padStart(2, '0'), loc = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+      h += `<label class="lkr"><span>${RN[r]}</span><input type="datetime-local" data-lock="${r}" value="${loc}"></label>`;
+    }
+    h += `</div>`;
+    if (LIVE) h += `<h3>Players</h3>` + S.players.map(p => `<div class="pr"><span>${esc(p.name)}</span>${view.resetFor === p.id ? `<input id="np" inputmode="numeric" maxlength="4" placeholder="New PIN"><button class="btn pri" data-act="pinsave" data-id="${esc(p.id)}">Save PIN</button><button class="btn" data-act="pincancel">Cancel</button>` : `<button class="btn" data-act="pin" data-id="${esc(p.id)}">Reset PIN</button><button class="btn" data-act="remove" data-id="${esc(p.id)}">Remove</button>`}</div>`).join('');
     h += `<p style="margin-top:14px"><button class="btn" data-act="unadmin">Turn off scorer mode</button></p>`;
   }
-  h += `</div>`;
-  if (LIVE && S.token) h += `<p><button class="btn" data-act="signout">Sign out</button></p>`;
+  h += `</section>`;
   return h + `<p class="sub">Draw as made on 30 November 2026. 128 players, all starting in Round 1.</p>`;
 }
 
@@ -391,7 +403,7 @@ function countdown() {
     if (t > t0) {
       const d = t - t0, dd = Math.floor(d / 864e5), hh = Math.floor(d % 864e5 / 36e5), mm = Math.floor(d % 36e5 / 6e4);
       const p = n => String(n).padStart(2, '0');
-      el.innerHTML = `<span class="lbl">${r === 1 ? 'Bracket<br>locks in' : RS[r] + ' picks<br>lock in'}</span><span class="u"><b>${p(dd)}</b><small>days</small></span><span class="u"><b>${p(hh)}</b><small>hours</small></span><span class="u"><b>${p(mm)}</b><small>mins</small></span>`;
+      el.innerHTML = `<span class="lbl">${r === 1 ? 'Bracket<br>locks in' : RN[r].replace('Quarter-finals', 'Quarters') + '<br>starts in'}</span><span class="u"><b>${p(dd)}</b><small>days</small></span><span class="u"><b>${p(hh)}</b><small>hours</small></span><span class="u"><b>${p(mm)}</b><small>mins</small></span>`;
       return;
     }
   }
@@ -401,6 +413,7 @@ function countdown() {
 function render() {
   const signedIn = !LIVE || !!S.token;
   $('nav').hidden = !signedIn;
+  document.body.classList.toggle('in', signedIn);
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === view.tab));
   if (!signedIn) $('app').innerHTML = authView();
   else if (!S.loaded) $('app').innerHTML = S.error ? `<div class="note err">${esc(S.error)}</div><button class="btn" data-act="retry">Try again</button>` : '<p class="empty">Loading…</p>';

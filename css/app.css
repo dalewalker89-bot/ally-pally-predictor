@@ -175,6 +175,41 @@ p.ss:empty{display:none}
 .recap ul{margin:0;padding-left:18px}.recap li{margin:4px 0}
 
 /* ---------- more ---------- */
+.box h3,.mini h3{font:800 20px/1.1 var(--disp);font-stretch:62%;margin:0 0 6px;color:var(--sisal)}
+.box h3{margin-top:18px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}
+.mini{background:var(--base);border:1px solid var(--line);border-radius:12px;padding:14px}
+.mini p{margin:0;color:var(--mut);font-size:15px}
+.ptgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.pt{background:var(--base);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.pt.fin{border-color:rgba(245,192,74,.5);background:linear-gradient(160deg,rgba(245,192,74,.16),var(--base) 70%)}
+.ptr{font:800 18px var(--disp);font-stretch:62%;color:var(--sisal)}
+.ptb{display:flex;align-items:baseline;gap:4px;margin:2px 0}
+.ptb b{font:900 46px/1 var(--disp);font-stretch:62%;color:var(--gold)}
+.ptb span{color:var(--mut);font-weight:600}
+.ptx{font-weight:600;font-size:14px}
+.ptf{color:var(--mut);font-size:13px}
+.lk{display:grid;gap:8px;max-width:420px}
+.lkr{display:grid;grid-template-columns:8.5em 1fr;align-items:center;gap:10px;color:var(--mut);font-size:14px}
+.lkr input{min-height:44px;font-size:16px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--base);color:var(--chalk)}
+
+/* ---------- compact header once signed in ---------- */
+body.in .hero{min-height:0;padding:calc(16px + env(safe-area-inset-top)) max(5vw,16px) 18px}
+body.in .hero-in{display:flex;align-items:center;gap:12px 28px;flex-wrap:wrap}
+body.in .hero h1{font-size:clamp(32px,4.4vw,46px);line-height:1;max-width:none}
+body.in .hero h1 br{display:none}
+body.in .tag{display:none}
+body.in .clock .lbl{font-size:15px;padding:6px 10px}
+body.in .clock .u{padding:4px 10px 5px}
+body.in .clock .u b{font-size:26px}
+body.in .clock .u small{font-size:11px}
+body.in .clock .msg{font-size:18px;padding:6px 12px}
+body.in .board{width:260px;right:-30px;top:50%;translate:0 -50%;opacity:.9}
+@media(max-width:700px){
+  body.in .hero-in{flex-direction:column;align-items:flex-start}
+  body.in .hero h1{font-size:32px}
+  body.in .board{width:170px;right:-62px;top:-34px;translate:none}
+}
 .rt{border-collapse:collapse;margin:8px 0 20px;min-width:min(100%,560px)}
 .rt td,.rt th{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left}
 .rt th{font-size:13px;color:var(--mut);font-weight:600}
