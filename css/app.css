@@ -234,3 +234,55 @@ body.in .board{width:260px;right:-30px;top:50%;translate:0 -50%;opacity:.9}
 
 /* scoreboard cut: Archivo at its narrowest width */
 .hero h1,h2,.clock .lbl,.clock .u b,.clock .msg,.seg button b,.rail b,.qh,.sd,.sets,.pts,.chip,.champ b,.pod .blk b,.tbl .n,.tbl .pos,.rt .n{font-stretch:62%}
+
+/* ---------- prompts ---------- */
+.intro,.todo{border-radius:14px;padding:14px 16px;margin:0 0 12px;max-width:760px}
+.intro{background:var(--raise);border:1px solid var(--line)}
+.intro h3{margin:0 0 6px;font:800 22px var(--disp);font-stretch:62%;color:var(--sisal)}
+.intro p{margin:0 0 8px;color:var(--mut)}.intro p b{color:var(--chalk)}
+.todo{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;justify-content:space-between;background:linear-gradient(90deg,rgba(240,40,63,.2),rgba(240,40,63,.05));border:1px solid rgba(240,40,63,.45)}
+.todo p{margin:0;flex:1 1 240px}
+.badge{position:absolute;top:6px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font:700 11px/18px var(--body);font-style:normal;text-align:center}
+.badge[hidden]{display:none}
+@media(min-width:701px){.badge{position:static;margin-left:2px}}
+
+/* ---------- bracket race ---------- */
+.race{border:1px solid var(--line);background:var(--raise);border-radius:16px;padding:14px 16px;margin:0 0 16px;max-width:760px}
+.race h3,.dayt h3{margin:0;font:800 24px var(--disp);font-stretch:62%;color:var(--sisal)}
+.race .sub,.dayt .sub{margin:2px 0 8px;font-size:14px}
+.race-t td{padding:9px 8px}.race-t th{padding:6px 8px}
+tr.me td{background:rgba(245,192,74,.08)}
+.ok{color:var(--green);font-weight:600}.gone{color:var(--mut);text-decoration:line-through;text-decoration-color:var(--red)}.no{color:#ff8494}
+.muted{color:var(--mut)}
+
+/* ---------- matches by day ---------- */
+.rail.days button{padding:8px 16px}
+.mlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:12px;align-items:start}
+.mc .mh b{color:var(--chalk);font-weight:700;margin-right:4px}
+.pl.st{cursor:default}
+.pk{width:100%;border-collapse:collapse;font-size:14px;border-top:1px solid var(--line);background:rgba(0,0,0,.14)}
+.pk th{font-weight:600;font-size:12px;color:var(--mut);text-align:left;padding:7px 10px 3px}
+.pk td{padding:6px 10px;border-top:1px solid rgba(255,255,255,.05)}
+.pk td:first-child{font-weight:600;width:28%}
+.pk .n{text-align:right;font:800 17px var(--disp);font-stretch:62%;color:var(--gold);white-space:nowrap}
+.pk tr.me td:first-child{color:var(--gold)}
+.pkn{margin:0;padding:6px 10px 10px;font-size:13px;color:var(--mut);background:rgba(0,0,0,.14)}
+.btn.sm{min-height:34px;padding:4px 12px;font-size:14px}
+.dayt{border:1px solid rgba(245,192,74,.35);background:linear-gradient(135deg,rgba(245,192,74,.12),transparent 60%);border-radius:16px;padding:14px 16px;margin:0 0 16px;max-width:760px}
+.dr{display:grid;grid-template-columns:minmax(0,7em) 1fr auto;grid-template-rows:auto auto;column-gap:10px;align-items:center;padding:6px 0}
+.dn{font-weight:600}.dr.me .dn{color:var(--gold)}
+.bar{height:10px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--red),var(--gold));border-radius:5px}
+.dv{font:900 22px var(--disp);font-stretch:62%;color:var(--gold);text-align:right}
+.dd{grid-column:2/4;font-size:12.5px;color:var(--mut)}
+
+/* ---------- scorer ---------- */
+.srow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--base);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.srow span:nth-child(2){flex:1 1 180px}
+.sgrp{border-top:1px solid var(--line);margin-top:16px;padding-top:4px}
+.acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.acts input{min-height:46px;font-size:16px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--base);color:var(--chalk)}
+.plist{display:grid;gap:10px}
+.pp{background:var(--base);border:1px solid var(--line);border-radius:12px;padding:12px}
+.pph{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;margin-bottom:10px}
+.pph .muted{font-size:13px}
+.btn.danger{color:#ff8494;border-color:rgba(240,40,63,.4)}

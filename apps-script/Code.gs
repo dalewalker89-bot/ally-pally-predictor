@@ -225,6 +225,30 @@ var ACTIONS = {
     });
   },
 
+  // Scorer fix-up: drop results typed in by hand so the feed can fill them again, then re-check those days.
+  resetManual: function (q) {
+    admin_(q.adminKey);
+    var cleared = 0, dates = {};
+    withLock_(function () {
+      var res = getState_('results'), times = getState_('times');
+      Object.keys(res.w).forEach(function (k) {
+        if (res.a[k]) return;
+        var t = times[k] || res.t[k];
+        if (t) dates[Utilities.formatDate(new Date(t), 'Europe/London', 'yyyy-MM-dd')] = 1;
+        delete res.w[k]; delete res.s[k]; delete res.t[k]; cleared++;
+      });
+      var clean = cleanResults_(res);
+      clean.a = {}; clean.t = {};
+      Object.keys(clean.w).forEach(function (k) { if (res.a[k]) clean.a[k] = 1; if (res.t[k]) clean.t[k] = res.t[k]; });
+      setState_('results', clean);
+    });
+    var ds = Object.keys(dates).sort();
+    if (cleared && ds.length && PropertiesService.getScriptProperties().getProperty('SPORTRADAR_KEY')) syncResults(true, ds);
+    var out = snapshot_(tokenId_(q.token));
+    out.cleared = cleared;
+    return out;
+  },
+
   removePlayer: function (q) {
     admin_(q.adminKey);
     return withLock_(function () {
@@ -413,8 +437,8 @@ function removeSyncTrigger() {
 }
 
 // Called by the trigger (no argument) or by "Check now" / installSyncTrigger (force = true).
-function syncResults(force) {
-  force = force === true;
+function syncResults(force, onlyDates) {
+  force = force === true || !!onlyDates;
   var props = PropertiesService.getScriptProperties(), key = props.getProperty('SPORTRADAR_KEY');
   var sync = getState_('sync');
   var done = function (ok, msg, extra) {
@@ -428,7 +452,8 @@ function syncResults(force) {
   var hour = Number(Utilities.formatDate(now, 'Europe/London', 'H')), min = Number(Utilities.formatDate(now, 'Europe/London', 'm'));
   var dates = [];
   var day = function (offset) { return Utilities.formatDate(new Date(now.getTime() + offset * 864e5), 'Europe/London', 'yyyy-MM-dd'); };
-  if (hour >= 12) dates.push(day(0));                       // afternoon and evening sessions
+  if (onlyDates) dates = onlyDates.slice(0, 3);             // re-check specific days (scorer fix-up)
+  else if (hour >= 12) dates.push(day(0));                  // afternoon and evening sessions
   else if (hour < 2) dates.push(day(-1));                                 // late finishes
   else if (hour === 10 && min < 30) dates.push(day(-1), day(0));          // morning sweep: last night, plus today's start times
   else if (force) dates.push(day(0), day(-1));

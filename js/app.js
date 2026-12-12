@@ -208,7 +208,7 @@ function card(r, i, pl, o) {
     if (o.dis) rows += o.score ? `<div class="sc"><span>${o.label}</span><b class="chip on" style="display:grid;place-items:center">${esc(o.score)}</b></div>` : '';
     else rows += `<div class="sc"><span>${o.label}</span>${scoreOpts(r).map(x => `<button class="chip ${o.score === x ? 'on' : ''}" data-act="${o.sact}" data-r="${r}" data-i="${i}" data-s="${x}">${x}</button>`).join('')}</div>`;
   }
-  return `<div class="m"><div class="mh">${head}<span>${r < 5 ? 'Match ' + (i + 1) : RN[r].replace(/s$/, '')}</span></div>${rows}</div>`;
+  return `<div class="m" id="m-${k}"><div class="mh">${head}<span>${o.right || ''}</span></div>${rows}</div>`;
 }
 function grid(r, fn) {
   let h = '<div class="ml">'; const per = CNT(r) / 4;
@@ -227,47 +227,180 @@ function authView() {
   <p class="sub" style="margin-top:14px">${j ? 'The group code comes from whoever sent you the link.' : 'Forgotten your PIN? The scorer can reset it.'}</p></div>`;
 }
 
+/* ---------- shared helpers for order of play and picks ---------- */
+const dayKeyOf = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+const todayKey = () => dayKeyOf(now());
+const startOf = k => S.times[k] ? new Date(S.times[k]).getTime() : (S.results.t[k] ? new Date(S.results.t[k]).getTime() : null);
+function dayLabel(d, long) {
+  const s = new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', long ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'short', day: 'numeric' });
+  return d === todayKey() ? (long ? 'Today, ' + s : 'Today') : s;
+}
+const surname = p => P[p].split(' ').slice(1).join(' ') || P[p];
+// every match whose two players are known
+function knownKeys(r) {
+  const out = [];
+  for (let rr = r || 1; rr <= (r || 7); rr++) for (let i = 0; i < CNT(rr); i++) { const a = actual(rr, i); if (a[0] != null && a[1] != null) out.push(K(rr, i)); }
+  return out;
+}
+const byStart = (a, b) => (startOf(a) ?? 9e15) - (startOf(b) ?? 9e15);
+// what one person picked for match k, and what it earned once there's a result
+function pickInfo(e, k) {
+  const [r, i] = k.split('-').map(Number), w = S.results.w[k], s = S.results.s[k], acts = actual(r, i);
+  const rp = e.roll[k] && acts.includes(e.roll[k].w) ? e.roll[k] : null;
+  const o = { b: e.pre[k], bIn: acts.includes(e.pre[k]), r: rp, bPts: null, rPts: null };
+  if (w != null) {
+    if (o.b != null) o.bPts = o.b === w ? PTS[r] : 0;
+    if (rp) o.rPts = rp.w === w ? PTS[r] + (rp.s && rp.s === s ? BON[r] : 0) : 0;
+  }
+  return o;
+}
+// things the signed-in player still needs to do
+function todo() {
+  const out = [];
+  if (!isLocked('pre')) {
+    const n = Object.keys(mine.pre).length;
+    let fr = 7; for (let r = 1; r <= 7; r++) { let c = 0; for (let i = 0; i < CNT(r); i++) if (mine.pre[K(r, i)] != null) c++; if (c < CNT(r)) { fr = r; break; } }
+    if (n < 127) out.push({ msg: `<b>Your bracket isn't finished:</b> ${n} of 127 matches picked, all the way to the final. It locks ${fmt(lockAt('pre'))}.`, mode: 'pre', r: fr, btn: 'Carry on picking' });
+    else if (!mine.tb) out.push({ msg: '<b>One more thing:</b> pick the set score of the final as your tie-break.', mode: 'pre', r: 7, btn: 'Pick it' });
+  }
+  const open = knownKeys().filter(k => !rollLocked(k) && !mine.roll[k]).sort(byStart);
+  if (open.length) {
+    const f = open[0], fs = S.times[f] ? new Date(S.times[f]).getTime() : null;
+    out.push({ msg: `<b>${open.length} round-by-round match${open.length > 1 ? 'es' : ''} to pick.</b> ${fs ? 'The next one starts ' + fmt(fs) + '.' : 'Pick them before they start.'}`, mode: 'roll', r: +f.split('-')[0], k: f, btn: 'Pick now' });
+  }
+  const noScore = knownKeys().filter(k => !rollLocked(k) && mine.roll[k] && !mine.roll[k].s).sort(byStart);
+  if (noScore.length) out.push({ msg: `${noScore.length} round-by-round pick${noScore.length > 1 ? 's have' : ' has'} no set score yet. The exact score earns bonus points.`, mode: 'roll', r: +noScore[0].split('-')[0], k: noScore[0], btn: 'Add scores' });
+  return out;
+}
+// tab badge: open matches with a known start time (all open ones if the feed is off)
+const openToPick = () => knownKeys().filter(k => !rollLocked(k) && !mine.roll[k] && (!(S.sync && S.sync.on) || S.times[k])).length;
+
+function bracketRace() {
+  const dead = deadSet();
+  const rows = S.players.map(p => {
+    const e = entryOf(p.id), s = score(e, dead); let alive = 0;
+    for (const k in e.pre) if (S.results.w[k] == null && !dead.has(e.pre[k])) alive++;
+    return { id: p.id, name: nameOf(p.id), s, alive, champ: e.pre['7-0'] };
+  }).sort((a, b) => b.s.pre - a.s.pre || (b.s.pre + b.s.left) - (a.s.pre + a.s.left) || a.name.localeCompare(b.name));
+  let h = `<section class="race"><h3>Bracket race</h3><p class="sub">Points so far, picks still alive, and the most each bracket can still score.</p><div class="scroll"><table class="tbl race-t"><thead><tr><th>Name</th><th class="n">Pts</th><th class="n">Alive</th><th class="n">Max</th><th>Champion</th></tr></thead><tbody>`;
+  rows.forEach(x => {
+    const ch = x.champ == null ? '<span class="muted">None</span>' : `<span class="${dead.has(x.champ) ? 'gone' : 'ok'}">${esc(surname(x.champ))}</span>`;
+    h += `<tr data-act="viewp" data-id="${esc(x.id)}"${x.id === S.meId ? ' class="me"' : ''}><td>${esc(x.name)}</td><td class="n big">${x.s.pre}</td><td class="n">${x.alive}</td><td class="n">${x.s.pre + x.s.left}</td><td>${ch}</td></tr>`;
+  });
+  return h + '</tbody></table></div></section>';
+}
+
 function picksView() {
   const vid = view.viewing, e = vid ? entryOf(vid) : mine, m = view.mode, r = view.round;
   let h = '';
   if (!LIVE) h += '<div class="note">Demo mode: picks save in this browser only. Add the Apps Script URL to config.js to play for real.</div>';
   if (S.error) h += `<div class="note err">${esc(S.error)}</div>`;
-  h += vid ? `<div class="note row"><span>Viewing <b>${esc(nameOf(vid))}</b>'s picks</span><button class="btn" data-act="back">Back to mine</button></div>`
-    : '';
-  h += `<div class="seg">${[['pre', 'Before it starts', isLocked('pre') ? 'Locked' : 'Locks ' + fmt(lockAt('pre'))], ['roll', 'Round by round', 'Pick each round as it comes']].map(([v, a, b]) => `<button data-act="mode" data-v="${v}" class="${m === v ? 'on' : ''}"><b>${a}</b><small>${b}</small></button>`).join('')}</div>`;
-  const champ = e.pre['7-0'];
-  if (m === 'pre' && champ != null && !(vid && !isLocked('pre'))) h += `<div class="champ">${CUP}<div><small>${vid ? 'Their' : 'Your'} champion</small><b>${esc(P[champ])}</b></div></div>`;
-  h += rail(e, m);
-  const key = m === 'pre' ? 'pre' : r, locked = isLocked(key), dis = locked || !!vid, dead = deadSet();
-  h += `<h2>${RN[r]}</h2>`;
+  if (vid) h += `<div class="note row"><span>Viewing <b>${esc(nameOf(vid))}</b>'s picks</span><button class="btn" data-act="back">Back to mine</button></div>`;
+  else {
+    if (!LS.get('app.intro', 0)) h += `<div class="intro"><h3>You have two entries</h3><p><b>Before it starts:</b> pick every match of the whole tournament, Round 1 to the final, before the first dart.</p><p><b>Round by round:</b> pick the real matches again, with a set score, as each round's players are known. Each match locks when it starts.</p><button class="btn" data-act="intro">Got it</button></div>`;
+    todo().forEach(t => { h += `<div class="todo"><p>${t.msg}</p><button class="btn pri" data-act="todo" data-mode="${t.mode}" data-r="${t.r}" data-k="${t.k || ''}">${t.btn}</button></div>`; });
+  }
+  h += `<div class="seg">${[['pre', 'Before it starts', isLocked('pre') ? 'Whole bracket, locked' : 'Whole bracket, locks ' + fmt(lockAt('pre'))], ['roll', 'Round by round', 'Real matches, with set scores']].map(([v, a, b]) => `<button data-act="mode" data-v="${v}" class="${m === v ? 'on' : ''}"><b>${a}</b><small>${b}</small></button>`).join('')}</div>`;
   if (m === 'pre') {
-    h += `<p class="sub">${locked ? 'Bracket locked.' : 'Pick a winner in every match. Later rounds fill from your own picks.'} <b>${PTS[r]} point${PTS[r] > 1 ? 's' : ''}</b> per correct winner.</p>`;
+    const champ = e.pre['7-0'], locked = isLocked('pre');
+    if (locked && !vid && S.players.length > 1) h += bracketRace();
+    if (champ != null && !(vid && !locked)) h += `<div class="champ">${CUP}<div><small>${vid ? 'Their' : 'Your'} champion</small><b>${esc(P[champ])}</b></div></div>`;
+    h += rail(e, m) + `<h2>${RN[r]}</h2>`;
+    const dis = locked || !!vid, dead = deadSet();
+    h += `<p class="sub">${locked ? 'Bracket locked. Struck-through names are already out.' : 'Pick a winner in every match. Later rounds fill from your own picks.'} <b>${PTS[r]} point${PTS[r] > 1 ? 's' : ''}</b> per correct winner.</p>`;
     if (vid && !locked) return h + `<p class="empty">Hidden until picks lock on ${fmt(lockAt('pre'))}.</p>`;
     if (!dis) h += `<div class="tools"><button class="btn" data-act="seeds">Fill blanks with the seeds</button><button class="btn" data-act="clearr">Clear ${RS[r]}</button></div>`;
     h += grid(r, i => card(r, i, predicted(e, r, i), { act: 'pick', pick: e.pre[K(r, i)], dis, mark: true, dead }));
     if (r === 7) h += `<label class="fld tb"><span>Tie-break: set score of the final</span><select id="tb" ${dis ? 'disabled' : ''}><option value="">Pick a score</option>${scoreOpts(7).map(x => `<option ${e.tb === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
-  } else {
-    const feed = S.sync && S.sync.on;
-    h += `<p class="sub">${feed ? 'Each match locks when it starts.' : (locked ? 'Locked.' : `Locks ${fmt(lockAt(r))}.`)} Real matchups only. <b>${PTS[r]}</b> for the winner, <b>+${BON[r]}</b> for the exact set score (best of ${2 * WIN[r] - 1}).${vid ? ' Their picks show as each match starts.' : ''}</p>`;
-    let any = false; for (let i = 0; i < CNT(r); i++) { const a = actual(r, i); if (a[0] != null || a[1] != null) any = true; }
-    if (!any) return h + `<p class="empty">${RN[r]} matchups appear here as ${RN[r - 1]} results come in.</p>`;
-    h += grid(r, i => {
-      const k = K(r, i), p = e.roll[k] || {}, a = actual(r, i), ok = a[0] != null && a[1] != null, shut = rollLocked(k);
-      const hint = !ok ? '' : shut ? (vid && !p.w ? 'No pick' : 'Locked') : S.times[k] ? 'Locks ' + fmtShort(new Date(S.times[k]).getTime()) : feed ? 'Open until it starts' : 'Locks ' + fmtShort(lockAt(r));
-      return card(r, i, a, { act: 'rpick', pick: p.w, score: p.s, dis: !!vid || shut || !ok, mark: true, scores: true, sact: 'rscore', label: 'Set score', hint, backing: 'roll' });
-    });
+    return h;
   }
+  const feed = S.sync && S.sync.on;
+  h += rail(e, m) + `<h2>${RN[r]}</h2>`;
+  h += `<p class="sub">${feed ? 'In order of play. Each match locks when it starts.' : (isLocked(r) ? 'Locked.' : `Locks ${fmt(lockAt(r))}.`)} <b>${PTS[r]}</b> for the winner, <b>+${BON[r]}</b> for the exact set score (best of ${2 * WIN[r] - 1}).${vid ? ' Their picks show as each match starts.' : ''}</p>`;
+  const keys = knownKeys(r);
+  let waiting = 0; for (let i = 0; i < CNT(r); i++) { const a = actual(r, i); if (a[0] == null || a[1] == null) waiting++; }
+  if (!keys.length) return h + `<p class="empty">${RN[r]} matchups appear here as ${RN[r - 1]} results come in.</p>`;
+  const done = keys.filter(k => S.results.w[k] != null).sort(byStart);
+  const live = keys.filter(k => S.results.w[k] == null && S.live[k]);
+  const next = keys.filter(k => S.results.w[k] == null && !S.live[k] && S.times[k]).sort(byStart);
+  const later = keys.filter(k => S.results.w[k] == null && !S.live[k] && !S.times[k]);
+  const one = k => {
+    const [rr, i] = k.split('-').map(Number), p = e.roll[k] || {}, shut = rollLocked(k), st = startOf(k);
+    const hint = shut ? (vid && !p.w ? 'No pick' : 'Locked') : S.times[k] ? 'Locks at the start' : feed ? 'Open until it starts' : 'Locks ' + fmt(lockAt(rr));
+    return card(rr, i, actual(rr, i), { act: 'rpick', pick: p.w, score: p.s, dis: !!vid || shut, mark: true, scores: true, sact: 'rscore', label: 'Set score', hint, backing: 'roll', right: st && S.times[k] ? fmt(st) : '' });
+  };
+  [['Live now', live], ['Coming up', next], ['Not scheduled yet', later], ['Finished', done]].forEach(([t, ks]) => {
+    if (!ks.length) return;
+    h += `<div class="ml"><div class="qh">${t}</div>${ks.map(one).join('')}</div>`;
+  });
+  if (waiting) h += `<p class="sub" style="margin-top:14px">${waiting} more ${RN[r]} match${waiting > 1 ? 'es' : ''} waiting on ${RN[r - 1]} results.</p>`;
   return h;
 }
 
-function resultsView() {
-  const r = view.round, ed = isAdmin(), sy = S.sync || {};
-  let h = `<h2>Results</h2><p class="sub">${sy.on ? 'Results and live scores arrive from the feed every 30 minutes during play.' : 'Entered by the scorer as matches finish.'}${isLocked('pre') ? ' Under each player: how many of the group backed them in their bracket.' : ''}${ed ? ' Scorer mode: tap a winner, then the set score, to add or correct one by hand. Your entries always win over the feed.' : ''}</p>`;
-  if (ed) h += `<p class="ss" id="ss">${esc(saveState)}</p>`;
-  h += rail(mine, 'res') + `<h2>${RN[r]}</h2>`;
+/* ---------- Matches: order of play by day, with everyone's picks ---------- */
+function matchCard(k) {
+  const [r, i] = k.split('-').map(Number), a = actual(r, i), w = S.results.w[k], s = S.results.s[k], lv = w == null ? S.live[k] : null, st = startOf(k);
+  const [ws, ls] = (s || '').split('-');
+  let status = '';
+  if (w != null) status = 'Finished';
+  else if (lv) status = `<span class="livep"><i></i>Live, as of ${fmtTime(new Date(lv.at).getTime())}</span>`;
+  else if (st && st > now()) status = 'Starts ' + fmtTime(st);
+  else if (st) status = 'Under way';
+  const rows = a.map(p => {
+    const cls = ['pl', 'st']; if (w != null) cls.push(p === w ? 'won' : 'lost');
+    const sets = w != null && s ? (p === w ? ws : ls) : lv ? (p === lv.h ? lv.hs : lv.as) : '';
+    return `<div class="${cls.join(' ')}"><span class="sd">${SEED[p] || ''}</span><span class="nm">${esc(P[p])}</span>${sets !== '' ? `<span class="sets${lv ? ' live' : ''}">${sets}</span>` : ''}</div>`;
+  }).join('');
+  const open = !rollLocked(k) && w == null;
+  const who = open ? [S.meId] : [S.meId, ...S.players.map(p => p.id).filter(id => id !== S.meId).sort((x, y) => nameOf(x).localeCompare(nameOf(y)))];
+  let pk = `<table class="pk"><thead><tr><th></th><th>Bracket</th><th>Round by round</th><th class="n">Pts</th></tr></thead><tbody>`;
+  who.forEach(id => {
+    const e = entryOf(id), o = pickInfo(e, k);
+    const mark = pts => pts == null ? '' : pts > 0 ? ' ok' : ' no';
+    const bc = o.b == null ? '<span class="muted">None</span>' : o.bIn ? `<span class="${mark(o.bPts).trim()}">${esc(surname(o.b))}</span>` : `<span class="gone">${esc(surname(o.b))}</span>`;
+    const rc = !o.r ? (id === S.meId && open ? `<button class="btn sm" data-act="gopick" data-k="${k}">Pick</button>` : '<span class="muted">None</span>') : `<span class="${mark(o.rPts).trim()}">${esc(surname(o.r.w))}${o.r.s ? ' ' + esc(o.r.s) : ''}</span>`;
+    const tot = o.bPts == null && o.rPts == null ? '' : `+${(o.bPts || 0) + (o.rPts || 0)}`;
+    pk += `<tr${id === S.meId ? ' class="me"' : ''}><td>${id === S.meId ? 'You' : esc(nameOf(id))}</td><td>${bc}</td><td>${rc}</td><td class="n">${tot}</td></tr>`;
+  });
+  pk += '</tbody></table>';
+  if (open && S.players.length > 1) pk += '<p class="pkn">Everyone else\'s picks show when it starts.</p>';
+  return `<article class="m mc" id="m-${k}"><div class="mh"><span><b>${st ? fmtTime(st) : ''}</b> ${RN[r]}</span><span>${status}</span></div>${rows}${pk}</article>`;
+}
+
+function matchesView() {
+  if (view.edit && isAdmin()) return resultsEditView();
+  const ed = isAdmin(), sy = S.sync || {};
+  const keys = knownKeys().filter(k => startOf(k) != null);
+  const days = [...new Set(keys.map(k => dayKeyOf(startOf(k))))].sort();
+  const t = todayKey();
+  const day = view.day && days.includes(view.day) ? view.day : days.includes(t) ? t : days[days.length - 1];
+  let h = (S.error ? `<div class="note err">${esc(S.error)}</div>` : '') + (S.notice ? `<div class="note ok">${esc(S.notice)}</div>` : '');
+  h += `<div class="row"><h2>Matches</h2>${ed ? '<button class="btn" data-act="edit">Edit results</button>' : ''}</div>`;
+  h += `<p class="sub">${sy.on ? 'In order of play, from the live feed (updates every 30 minutes).' : 'In order of play.'} Under each match: what everyone picked and scored.</p>`;
+  if (!days.length) return h + '<p class="empty">Matches appear here once they are scheduled for the day.</p>';
+  h += '<div class="rail days">' + days.map(d => `<button data-act="day" data-v="${d}" class="${d === day ? 'on' : ''}"><b>${esc(dayLabel(d))}</b></button>`).join('') + '</div>';
+  const list = keys.filter(k => dayKeyOf(startOf(k)) === day).sort(byStart);
+  h += `<h2>${esc(dayLabel(day, true))}</h2>`;
+  const doneKeys = list.filter(k => S.results.w[k] != null);
+  if (doneKeys.length && S.players.length) {
+    const rows = S.players.map(p => { const e = entryOf(p.id); let b = 0, r = 0; doneKeys.forEach(k => { const o = pickInfo(e, k); b += o.bPts || 0; r += o.rPts || 0; }); return { id: p.id, name: nameOf(p.id), b, r, t: b + r }; }).sort((x, y) => y.t - x.t || x.name.localeCompare(y.name));
+    const top = Math.max(1, rows[0].t);
+    h += `<section class="dayt"><h3>Points on the day</h3><p class="sub">${doneKeys.length} of ${list.length} match${list.length > 1 ? 'es' : ''} finished.</p>` + rows.map(x => `<div class="dr${x.id === S.meId ? ' me' : ''}"><span class="dn">${x.id === S.meId ? 'You' : esc(x.name)}</span><span class="bar"><i style="width:${Math.round(x.t / top * 100)}%"></i></span><span class="dv">+${x.t}</span><span class="dd">bracket ${x.b}, rolling ${x.r}</span></div>`).join('') + '</section>';
+  }
+  return h + '<div class="mlist">' + list.map(matchCard).join('') + '</div>';
+}
+
+// Scorer only: fix results by hand, round by round. Off unless the scorer opens it.
+function resultsEditView() {
+  const r = view.round, manual = Object.keys(S.results.w).filter(k => !S.results.a[k]).length;
+  let h = (S.error ? `<div class="note err">${esc(S.error)}</div>` : '') + (S.notice ? `<div class="note ok">${esc(S.notice)}</div>` : '');
+  h += `<div class="row"><h2>Edit results</h2><button class="btn pri" data-act="edit">Done</button></div>`;
+  h += `<div class="note">Only for fixing the feed. Tap a winner, then the set score. Anything you set here overrides the feed until you hand it back.${manual ? ` <b>${manual} result${manual > 1 ? 's are' : ' is'} set by hand right now.</b>` : ''}</div>`;
+  if (manual && S.sync && S.sync.on) h += `<p><button class="btn" data-act="resetmanual">Hand ${manual > 1 ? 'them' : 'it'} back to the feed</button></p>`;
+  h += `<p class="ss" id="ss">${esc(saveState)}</p>` + rail(mine, 'res') + `<h2>${RN[r]}</h2>`;
   let any = false; for (let i = 0; i < CNT(r); i++) { const a = actual(r, i); if (a[0] != null || a[1] != null) any = true; }
   if (!any) return h + `<p class="empty">No ${RN[r]} matchups yet.</p>`;
-  return h + grid(r, i => { const k = K(r, i), a = actual(r, i); return card(r, i, a, { act: 'res', pick: S.results.w[k], score: S.results.s[k], dis: !ed || a[0] == null || a[1] == null, scores: ed, sact: 'ress', label: 'Sets', backing: 'pre', hint: S.times[k] && S.results.w[k] == null ? fmtShort(new Date(S.times[k]).getTime()) : '' }); });
+  return h + grid(r, i => { const k = K(r, i), a = actual(r, i); return card(r, i, a, { act: 'res', pick: S.results.w[k], score: S.results.s[k], dis: a[0] == null || a[1] == null, scores: true, sact: 'ress', label: 'Sets', hint: S.results.w[k] != null ? (S.results.a[k] ? 'From the feed' : 'Set by hand') : '' }); });
 }
 
 function tableView() {
@@ -355,16 +488,28 @@ function rulesView() {
   h += `</section>`;
 
   h += `<section class="box"><h2>Scorer</h2>`;
-  if (!ed) h += `<p class="sub">Enter the scorer key to fix results, move start times and reset PINs.</p><form id="adminf" class="eb"><label class="fld"><span>Scorer key</span><input name="key" autocomplete="off" autocapitalize="characters"></label><button class="btn" type="submit">Unlock</button></form>`;
+  if (!ed) h += `<p class="sub">Whoever runs the game enters the scorer key here to fix results, move start times and look after players.</p><form id="adminf" class="eb"><label class="fld"><span>Scorer key</span><input name="key" autocomplete="off" autocapitalize="characters"></label><button class="btn" type="submit">Unlock</button></form>`;
   else {
-    h += `<p class="sub">Scorer mode is on for this phone. Moving Round 1 also moves the bracket lock.</p><h3>Round start times</h3><div class="lk">`;
+    const manual = Object.keys(S.results.w).filter(k => !S.results.a[k]).length;
+    h += `<div class="srow"><span class="dot"></span><span>Scorer mode is on for <b>this phone</b>.</span><button class="btn" data-act="unadmin">Turn off</button></div>`;
+    h += `<div class="sgrp"><h3>Results</h3><p class="sub">${manual ? `${manual} result${manual > 1 ? 's are' : ' is'} set by hand and won't be updated by the feed.` : 'All results are coming from the feed.'}</p><div class="acts">${manual && sy.on ? '<button class="btn" data-act="resetmanual">Hand back to the feed</button>' : ''}<button class="btn" data-act="goedit">Edit results by hand</button></div></div>`;
+    h += `<div class="sgrp"><h3>Round start times</h3><p class="sub">Moving Round 1 also moves the bracket lock.</p><div class="lk">`;
     for (let r = 1; r <= 7; r++) {
       const d = new Date(lockAt(r)), p = n => String(n).padStart(2, '0'), loc = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
       h += `<label class="lkr"><span>${RN[r]}</span><input type="datetime-local" data-lock="${r}" value="${loc}"></label>`;
     }
-    h += `</div>`;
-    if (LIVE) h += `<h3>Players</h3>` + S.players.map(p => `<div class="pr"><span>${esc(p.name)}</span>${view.resetFor === p.id ? `<input id="np" inputmode="numeric" maxlength="4" placeholder="New PIN"><button class="btn pri" data-act="pinsave" data-id="${esc(p.id)}">Save PIN</button><button class="btn" data-act="pincancel">Cancel</button>` : `<button class="btn" data-act="pin" data-id="${esc(p.id)}">Reset PIN</button><button class="btn" data-act="fill" data-id="${esc(p.id)}">Fill Round 1 from bracket (3-1)</button><button class="btn" data-act="remove" data-id="${esc(p.id)}">Remove</button>`}</div>`).join('');
-    h += `<p style="margin-top:14px"><button class="btn" data-act="unadmin">Turn off scorer mode</button></p>`;
+    h += `</div></div>`;
+    if (LIVE) {
+      h += `<div class="sgrp"><h3>Players</h3><div class="plist">`;
+      S.players.forEach(p => {
+        const e = entryOf(p.id), nb = Object.keys(e.pre).length;
+        h += `<div class="pp"><div class="pph"><b>${esc(p.name)}</b><span class="muted">${p.id === S.meId ? 'You. ' : ''}Bracket ${p.id === S.meId ? nb : (p.preN ?? nb)} of 127</span></div>`;
+        if (view.resetFor === p.id) h += `<div class="acts"><input id="np" inputmode="numeric" maxlength="4" placeholder="New 4-digit PIN"><button class="btn pri" data-act="pinsave" data-id="${esc(p.id)}">Save PIN</button><button class="btn" data-act="pincancel">Cancel</button></div>`;
+        else h += `<div class="acts"><button class="btn" data-act="pin" data-id="${esc(p.id)}">Reset PIN</button><button class="btn" data-act="fill" data-id="${esc(p.id)}">Copy bracket to Round 1</button><button class="btn danger" data-act="remove" data-id="${esc(p.id)}">Remove</button></div>`;
+        h += `</div>`;
+      });
+      h += `</div><p class="sub" style="margin-top:10px"><b>Copy bracket to Round 1</b> fills that player's empty round-by-round Round 1 picks from their bracket, all at 3-1.</p></div>`;
+    }
   }
   h += `</section>`;
   return h + `<p class="sub">Draw as made on 30 November 2026. 128 players, all starting in Round 1.</p>`;
@@ -418,7 +563,10 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === view.tab));
   if (!signedIn) $('app').innerHTML = authView();
   else if (!S.loaded) $('app').innerHTML = S.error ? `<div class="note err">${esc(S.error)}</div><button class="btn" data-act="retry">Try again</button>` : '<p class="empty">Loading…</p>';
-  else $('app').innerHTML = { picks: picksView, results: resultsView, table: tableView, rules: rulesView }[view.tab]();
+  else $('app').innerHTML = { picks: picksView, results: matchesView, table: tableView, rules: rulesView }[view.tab]();
+  const n = signedIn && S.loaded ? openToPick() : 0, bd = $('badge');
+  if (bd) { bd.textContent = n > 99 ? '99+' : n; bd.hidden = !n; }
+  if (view.scrollTo) { const el = $('m-' + view.scrollTo); view.scrollTo = null; if (el) setTimeout(() => el.scrollIntoView({ block: 'center' }), 30); }
   countdown();
 }
 
@@ -429,6 +577,17 @@ document.addEventListener('click', async ev => {
   if (a === 'tab') { view.tab = b.dataset.v; if (b.dataset.v === 'picks') view.viewing = null; }
   else if (a === 'auth') { view.auth = b.dataset.v; S.error = ''; }
   else if (a === 'mode') view.mode = b.dataset.v;
+  else if (a === 'day') view.day = b.dataset.v;
+  else if (a === 'edit') { view.edit = !view.edit; S.error = ''; }
+  else if (a === 'goedit') { view.tab = 'results'; view.edit = true; window.scrollTo(0, 0); }
+  else if (a === 'intro') LS.set('app.intro', 1);
+  else if (a === 'todo') { view.mode = b.dataset.mode; view.round = +b.dataset.r; view.scrollTo = b.dataset.k || null; if (!view.scrollTo) window.scrollTo(0, 0); }
+  else if (a === 'gopick') { const kk = b.dataset.k; view.tab = 'picks'; view.viewing = null; view.mode = 'roll'; view.round = +kk.split('-')[0]; view.scrollTo = kk; }
+  else if (a === 'resetmanual') {
+    if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Tap again to confirm'; return; }
+    b.disabled = true; b.textContent = 'Re-checking with the feed…';
+    try { const d = await api('resetManual', { adminKey: S.adminKey }); apply(d); okNote(`Handed ${d.cleared} result${d.cleared === 1 ? '' : 's'} back to the feed and re-checked those days.`); } catch (e) { alertNote(e.message); }
+  }
   else if (a === 'round') view.round = +b.dataset.v;
   else if (a === 'tmode') view.tmode = b.dataset.v;
   else if (a === 'viewp') { view.viewing = b.dataset.id === S.meId ? null : b.dataset.id; view.tab = 'picks'; }
