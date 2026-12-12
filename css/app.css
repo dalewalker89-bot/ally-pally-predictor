@@ -286,3 +286,54 @@ tr.me td{background:rgba(245,192,74,.08)}
 .pph{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;margin-bottom:10px}
 .pph .muted{font-size:13px}
 .btn.danger{color:#ff8494;border-color:rgba(240,40,63,.4)}
+
+/* ---------- bracket tree overlay ---------- */
+body.treeopen{overflow:hidden}
+.tlink{text-decoration:underline;text-decoration-color:rgba(245,192,74,.5);text-underline-offset:3px}
+.champ .btn{margin-left:auto}
+.tree{position:fixed;inset:0;z-index:50;background:radial-gradient(120% 90% at 50% 45%,#16402d 0,#0a1a13 70%)}
+.tree[hidden]{display:none}
+.tree-in{position:absolute;inset:0;display:flex;flex-direction:column;padding:calc(8px + env(safe-area-inset-top)) 12px calc(8px + env(safe-area-inset-bottom))}
+.tree.rot .tree-in{inset:auto;top:50%;left:50%;width:var(--H);height:var(--W);transform:translate(-50%,-50%) rotate(90deg);padding:10px 14px}
+.tree.show .tree-in{animation:tree-in .6s cubic-bezier(.2,.8,.2,1) both}
+.tree.show.rot .tree-in{animation:tree-rot .7s cubic-bezier(.2,.8,.2,1) both}
+@keyframes tree-in{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+@keyframes tree-rot{from{opacity:0;transform:translate(-50%,-50%) rotate(0deg) scale(.55)}to{opacity:1;transform:translate(-50%,-50%) rotate(90deg) scale(1)}}
+.tbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tname{flex:1 1 220px;line-height:1.2}
+.tname b{font:900 24px var(--disp);font-stretch:62%;margin-right:8px}
+.tname span{color:var(--mut);font-size:13px}
+.tname i{font-style:normal;font-weight:600}
+.tviews{display:flex;gap:4px;background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:3px}
+.tviews button{border:0;background:none;color:var(--mut);font:700 15px var(--disp);font-stretch:62%;padding:6px 9px;border-radius:7px;cursor:pointer;min-height:32px}
+.tviews button.on{background:var(--chalk);color:var(--base)}
+.tx{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--raise);color:var(--chalk);font-size:16px;cursor:pointer}
+.tlegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mut);margin:6px 2px}
+.tlegend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1px solid}
+.tlegend .hit::before{background:rgba(79,227,156,.3);border-color:var(--green)}
+.tlegend .miss::before{background:rgba(240,40,63,.3);border-color:var(--red)}
+.tlegend .dead::before{border-color:var(--mut);border-style:dashed}
+.tlegend .alive::before{background:var(--raise2);border-color:#cfe3d6}
+.tlegend .hint{margin-left:auto}.tlegend .hint::before{display:none}
+.tstage{flex:1;min-height:0;position:relative;touch-action:none;cursor:grab;border-radius:12px;background:rgba(0,0,0,.18);border:1px solid var(--line)}
+.tstage svg{position:absolute;inset:0;width:100%;height:100%;user-select:none}
+.tcol{fill:var(--sisal);font:800 15px var(--disp);font-stretch:62%}
+.tcol.fin{fill:var(--gold);font-size:20px}
+.tl{fill:none;stroke:rgba(236,246,239,.22);stroke-width:1.2}
+.tb{cursor:pointer}
+.tb rect{fill:var(--raise2);stroke:rgba(207,227,214,.55);stroke-width:1}
+.tn{fill:var(--chalk);font:600 12.5px var(--body)}
+.tb.hit rect{fill:rgba(79,227,156,.2);stroke:var(--green)}
+.tb.miss rect{fill:rgba(240,40,63,.2);stroke:var(--red)}.tb.miss .tn{fill:#ffb3bc}
+.tb.dead rect{fill:none;stroke:var(--mut);stroke-dasharray:3 3}.tb.dead .tn{fill:var(--mut)}
+.tb.none rect{fill:none;stroke:rgba(207,227,214,.25);stroke-dasharray:2 3}.tb.none .tn{fill:var(--mut);font-style:italic}
+.ts{stroke:currentColor;stroke-width:1.4}.tb.miss .ts{stroke:#ff8494}.tb.dead .ts{stroke:var(--mut)}
+.tp{fill:var(--green);font:800 13px var(--disp);font-stretch:62%}
+.tb.champ rect{stroke:var(--gold);stroke-width:2;fill:rgba(245,192,74,.16)}.tb.champ .tn{font:900 17px var(--disp);font-stretch:62%;fill:var(--gold)}
+.tb.champ.miss .tn,.tb.champ.dead .tn{fill:var(--mut)}
+.tree.show .tb,.tree.show .tl{animation:tb-in .35s ease-out both;animation-delay:calc(.25s + var(--d) * .09s)}
+@keyframes tb-in{from{opacity:0}to{opacity:1}}
+.ttip{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:min(92%,460px);background:rgba(10,24,18,.96);border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:grid;gap:3px;font-size:14px;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.ttip[hidden]{display:none}
+.ttip i{font-style:normal;font-weight:700}
+@media(max-width:700px){.tlegend .hint{display:none}}

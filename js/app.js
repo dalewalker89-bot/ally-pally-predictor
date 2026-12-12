@@ -282,10 +282,10 @@ function bracketRace() {
     for (const k in e.pre) if (S.results.w[k] == null && !dead.has(e.pre[k])) alive++;
     return { id: p.id, name: nameOf(p.id), s, alive, champ: e.pre['7-0'] };
   }).sort((a, b) => b.s.pre - a.s.pre || (b.s.pre + b.s.left) - (a.s.pre + a.s.left) || a.name.localeCompare(b.name));
-  let h = `<section class="race"><h3>Bracket race</h3><p class="sub">Points so far, picks still alive, and the most each bracket can still score.</p><div class="scroll"><table class="tbl race-t"><thead><tr><th>Name</th><th class="n">Pts</th><th class="n">Alive</th><th class="n">Max</th><th>Champion</th></tr></thead><tbody>`;
+  let h = `<section class="race"><h3>Bracket race</h3><p class="sub">Points so far, picks still alive, and the most each bracket can still score. Tap a name to see their whole bracket.</p><div class="scroll"><table class="tbl race-t"><thead><tr><th>Name</th><th class="n">Pts</th><th class="n">Alive</th><th class="n">Max</th><th>Champion</th></tr></thead><tbody>`;
   rows.forEach(x => {
     const ch = x.champ == null ? '<span class="muted">None</span>' : `<span class="${dead.has(x.champ) ? 'gone' : 'ok'}">${esc(surname(x.champ))}</span>`;
-    h += `<tr data-act="viewp" data-id="${esc(x.id)}"${x.id === S.meId ? ' class="me"' : ''}><td>${esc(x.name)}</td><td class="n big">${x.s.pre}</td><td class="n">${x.alive}</td><td class="n">${x.s.pre + x.s.left}</td><td>${ch}</td></tr>`;
+    h += `<tr data-act="tree" data-id="${esc(x.id)}"${x.id === S.meId ? ' class="me"' : ''}><td><span class="tlink">${esc(x.name)}</span></td><td class="n big">${x.s.pre}</td><td class="n">${x.alive}</td><td class="n">${x.s.pre + x.s.left}</td><td>${ch}</td></tr>`;
   });
   return h + '</tbody></table></div></section>';
 }
@@ -304,7 +304,7 @@ function picksView() {
   if (m === 'pre') {
     const champ = e.pre['7-0'], locked = isLocked('pre');
     if (locked && !vid && S.players.length > 1) h += bracketRace();
-    if (champ != null && !(vid && !locked)) h += `<div class="champ">${CUP}<div><small>${vid ? 'Their' : 'Your'} champion</small><b>${esc(P[champ])}</b></div></div>`;
+    if (champ != null && !(vid && !locked)) h += `<div class="champ">${CUP}<div><small>${vid ? 'Their' : 'Your'} champion</small><b>${esc(P[champ])}</b></div><button class="btn" data-act="tree" data-id="${esc(vid || S.meId)}">See the whole bracket</button></div>`;
     h += rail(e, m) + `<h2>${RN[r]}</h2>`;
     const dis = locked || !!vid, dead = deadSet();
     h += `<p class="sub">${locked ? 'Bracket locked. Struck-through names are already out.' : 'Pick a winner in every match. Later rounds fill from your own picks.'} <b>${PTS[r]} point${PTS[r] > 1 ? 's' : ''}</b> per correct winner.</p>`;
@@ -570,6 +570,127 @@ function render() {
   countdown();
 }
 
+/* ---------- bracket tree: one person's whole bracket, full screen, landscape ---------- */
+const TR = { CW: 150, BW: 128, BH: 22, PITCH: 25, TOP: 34 };
+TR.W = 12 * TR.CW + TR.BW; TR.H = TR.TOP + 32 * TR.PITCH + 10;
+const tside = (r, i) => r === 7 ? 'C' : i < CNT(r) / 2 ? 'L' : 'R';
+const tx = (r, i) => { const sd = tside(r, i); return sd === 'C' ? 6 * TR.CW : sd === 'L' ? (r - 1) * TR.CW : (12 - (r - 1)) * TR.CW; };
+const tyCache = {};
+function ty(r, i) {
+  const k = K(r, i); if (tyCache[k] != null) return tyCache[k];
+  return tyCache[k] = r === 1 ? TR.TOP + (i % 32) * TR.PITCH : (ty(r - 1, 2 * i) + ty(r - 1, 2 * i + 1)) / 2;
+}
+const TVIEWS = {
+  all: [-12, 0, TR.W + 24, TR.H + 6],
+  q1: [-8, TR.TOP - 30, 4 * TR.CW + TR.BW + 16, 16 * TR.PITCH + 34],
+  q2: [-8, TR.TOP + 16 * TR.PITCH - 22, 4 * TR.CW + TR.BW + 16, 16 * TR.PITCH + 26],
+  q3: [8 * TR.CW - 8, TR.TOP - 30, 4 * TR.CW + TR.BW + 16, 16 * TR.PITCH + 34],
+  q4: [8 * TR.CW - 8, TR.TOP + 16 * TR.PITCH - 22, 4 * TR.CW + TR.BW + 16, 16 * TR.PITCH + 26],
+  fin: [4 * TR.CW - 16, ty(5, 0) - 190, 4 * TR.CW + TR.BW + 32, 380]
+};
+const T = { id: null, vb: null, anim: 0, drag: null };
+
+function slotState(e, k, dead) {
+  const p = e.pre[k], w = S.results.w[k];
+  if (p == null) return 'none';
+  if (w != null) return p === w ? 'hit' : 'miss';
+  return dead.has(p) ? 'dead' : 'alive';
+}
+function treeSVG(e) {
+  const dead = deadSet();
+  let lines = '', boxes = '';
+  const head = (r, x) => `<text class="tcol" x="${x + TR.BW / 2}" y="16" text-anchor="middle">${RN[r]}</text>`;
+  for (let r = 1; r <= 6; r++) { boxes += head(r, (r - 1) * TR.CW) + head(r, (12 - (r - 1)) * TR.CW); }
+  boxes += `<text class="tcol fin" x="${6 * TR.CW + TR.BW / 2}" y="${ty(7, 0) - 46}" text-anchor="middle">Final</text>`;
+  for (let r = 1; r <= 7; r++) for (let i = 0; i < CNT(r); i++) {
+    const k = K(r, i), x = tx(r, i), y = ty(r, i), st = slotState(e, k, dead), p = e.pre[k], sd = tside(r, i);
+    if (r > 1) [2 * i, 2 * i + 1].forEach(c => {
+      const cx = tx(r - 1, c), cy = ty(r - 1, c), csd = tside(r - 1, c);
+      const x1 = csd === 'L' ? cx + TR.BW : cx, x2 = csd === 'L' ? x : x + TR.BW, mx = (x1 + x2) / 2;
+      lines += `<path class="tl" style="--d:${r}" d="M${x1} ${cy}H${mx}V${y}H${x2}"/>`;
+    });
+    const fin = r === 7, h = fin ? 40 : TR.BH, top = y - h / 2;
+    const label = p == null ? 'No pick' : fin ? P[p] : surname(p);
+    const pts = st === 'hit' ? `<text class="tp" x="${x + TR.BW - 6}" y="${y + 4}" text-anchor="end">+${PTS[r]}</text>` : '';
+    const strike = st === 'miss' || st === 'dead' ? `<line class="ts" x1="${x + 8}" x2="${x + 8 + Math.min(TR.BW - 30, label.length * (fin ? 9 : 7.2))}" y1="${y}" y2="${y}"/>` : '';
+    boxes += `<g class="tb ${st}${fin ? ' champ' : ''}" style="--d:${r}" data-k="${k}"><rect x="${x}" y="${top}" width="${TR.BW}" height="${h}" rx="${fin ? 10 : 5}"/>`
+      + `<text class="tn" x="${x + 8}" y="${y + (fin ? 6 : 4.5)}">${esc(label)}</text>${strike}${pts}</g>`;
+  }
+  return `<svg id="tsvg" viewBox="${TVIEWS.all.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Bracket">${lines}${boxes}</svg>`;
+}
+
+function openTree(id) {
+  T.id = id;
+  let el = $('tree');
+  if (!el) { el = document.createElement('div'); el.id = 'tree'; el.className = 'tree'; document.body.appendChild(el); }
+  const e = entryOf(id), dead = deadSet(), s = score(e, dead);
+  let alive = 0; for (const k in e.pre) if (S.results.w[k] == null && !dead.has(e.pre[k])) alive++;
+  const champ = e.pre['7-0'];
+  el.innerHTML = `<div class="tree-in" id="treeIn">
+    <div class="tbar"><div class="tname"><b>${esc(id === S.meId ? 'Your bracket' : nameOf(id))}</b><span>${s.pre} pts, ${s.preC} right, ${alive} alive, max ${s.pre + s.left}${champ != null ? `. Champion: <i class="${dead.has(champ) ? 'gone' : 'ok'}">${esc(P[champ])}</i>` : ''}</span></div>
+      <div class="tviews">${[['all', 'Whole'], ['q1', 'Q1'], ['q2', 'Q2'], ['q3', 'Q3'], ['q4', 'Q4'], ['fin', 'Finals']].map(([v, l]) => `<button data-tv="${v}" class="${v === 'all' ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <button class="tx" data-tclose aria-label="Close">✕</button></div>
+    <div class="tlegend"><span class="hit">Right</span><span class="miss">Wrong</span><span class="dead">Out already</span><span class="alive">Still alive</span><span class="hint">Drag to move. Tap a match for details.</span></div>
+    <div class="tstage" id="tstage">${treeSVG(e)}</div><div class="ttip" id="ttip" hidden></div></div>`;
+  T.vb = TVIEWS.all.slice();
+  el.hidden = false; document.body.classList.add('treeopen');
+  fitTree();
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+}
+function closeTree() { const el = $('tree'); if (el) { el.hidden = true; el.innerHTML = ''; } document.body.classList.remove('treeopen'); T.id = null; }
+function rotated() { return innerHeight > innerWidth && innerWidth < 700; }
+function fitTree() {
+  const el = $('tree'); if (!el || el.hidden) return;
+  el.style.setProperty('--W', innerWidth + 'px'); el.style.setProperty('--H', innerHeight + 'px');
+  el.classList.toggle('rot', rotated());
+}
+function setVB(v) { T.vb = v; const s = $('tsvg'); if (s) s.setAttribute('viewBox', v.map(n => n.toFixed(1)).join(' ')); }
+function glide(to) {
+  cancelAnimationFrame(T.anim);
+  const from = T.vb.slice(), t0 = performance.now(), dur = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 520;
+  const step = t => { const q = Math.min(1, (t - t0) / dur), e = q < .5 ? 2 * q * q : 1 - Math.pow(-2 * q + 2, 2) / 2;
+    setVB(from.map((f, j) => f + (to[j] - f) * e)); if (q < 1) T.anim = requestAnimationFrame(step); };
+  T.anim = requestAnimationFrame(step);
+}
+function treeTip(k) {
+  const tip = $('ttip'); if (!tip) return;
+  const [r, i] = k.split('-').map(Number), e = entryOf(T.id), p = e.pre[k], a = actual(r, i), w = S.results.w[k], s = S.results.s[k], dead = deadSet();
+  const who = T.id === S.meId ? 'You' : nameOf(T.id);
+  let h = `<b>${RN[r]}</b><span>${esc(who)} picked ${p == null ? 'nobody' : '<b>' + esc(P[p]) + '</b>'}.</span>`;
+  if (w != null) { const l = a.find(x => x !== w); h += `<span>${esc(P[w])} beat ${esc(P[l])}${s ? ' ' + esc(s) : ''}. ${p === w ? `<i class="ok">+${PTS[r]}</i>` : '<i class="no">No points</i>'}</span>`; }
+  else if (a[0] != null && a[1] != null) h += `<span>Real match: ${esc(P[a[0]])} v ${esc(P[a[1]])}. ${p != null && dead.has(p) ? '<i class="no">Their pick is already out.</i>' : `Worth ${PTS[r]} if right.`}</span>`;
+  else h += `<span>${p != null && dead.has(p) ? '<i class="no">Their pick is already out.</i>' : `Players not decided yet. Worth ${PTS[r]} if right.`}</span>`;
+  tip.innerHTML = h; tip.hidden = false;
+}
+document.addEventListener('click', ev => {
+  if (ev.target.closest('[data-tclose]')) return closeTree();
+  const v = ev.target.closest('[data-tv]');
+  if (v) { document.querySelectorAll('[data-tv]').forEach(b => b.classList.toggle('on', b === v)); $('ttip').hidden = true; glide(TVIEWS[v.dataset.tv]); }
+});
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && T.id) closeTree(); });
+window.addEventListener('resize', fitTree);
+document.addEventListener('pointerdown', ev => {
+  const st = ev.target.closest('#tstage'); if (!st) return;
+  T.drag = { x: ev.clientX, y: ev.clientY, vb: T.vb.slice(), moved: false, box: ev.target.closest('.tb') };
+  st.setPointerCapture(ev.pointerId);
+});
+document.addEventListener('pointermove', ev => {
+  if (!T.drag) return;
+  let dx = ev.clientX - T.drag.x, dy = ev.clientY - T.drag.y;
+  if (Math.abs(dx) + Math.abs(dy) > 6) T.drag.moved = true;
+  if (!T.drag.moved) return;
+  if ($('tree').classList.contains('rot')) [dx, dy] = [dy, -dx];
+  const s = $('tsvg'), k = Math.max(T.drag.vb[2] / s.clientWidth, T.drag.vb[3] / s.clientHeight);
+  const v = T.drag.vb;
+  setVB([Math.min(TR.W - v[2] * .3, Math.max(-v[2] * .7, v[0] - dx * k)), Math.min(TR.H - v[3] * .3, Math.max(-v[3] * .7, v[1] - dy * k)), v[2], v[3]]);
+});
+document.addEventListener('pointerup', ev => {
+  if (!T.drag) return;
+  const moved = T.drag.moved, g = T.drag.box; T.drag = null;
+  if (moved) return;
+  if (g) treeTip(g.dataset.k); else { const tip = $('ttip'); if (tip) tip.hidden = true; }
+});
+
 /* ---------------------------------------------------------------- events */
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
@@ -578,6 +699,7 @@ document.addEventListener('click', async ev => {
   else if (a === 'auth') { view.auth = b.dataset.v; S.error = ''; }
   else if (a === 'mode') view.mode = b.dataset.v;
   else if (a === 'day') view.day = b.dataset.v;
+  else if (a === 'tree') { openTree(b.dataset.id); return; }
   else if (a === 'edit') { view.edit = !view.edit; S.error = ''; }
   else if (a === 'goedit') { view.tab = 'results'; view.edit = true; window.scrollTo(0, 0); }
   else if (a === 'intro') LS.set('app.intro', 1);
