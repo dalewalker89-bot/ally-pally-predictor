@@ -331,6 +331,7 @@ function recap() {
 function rulesView() {
   const ed = isAdmin(), sy = S.sync || {};
   let h = S.error ? `<div class="note err">${esc(S.error)}</div>` : '';
+  if (S.notice) h += `<div class="note ok">${esc(S.notice)}</div>`;
 
   h += `<section class="box"><h2>You</h2>
   <div class="eb"><label class="fld"><span>Name on the table</span><input id="nick" maxlength="24" value="${esc(mine.name || '')}"></label><span class="ss" id="ss">${esc(saveState)}</span></div>
@@ -362,7 +363,7 @@ function rulesView() {
       h += `<label class="lkr"><span>${RN[r]}</span><input type="datetime-local" data-lock="${r}" value="${loc}"></label>`;
     }
     h += `</div>`;
-    if (LIVE) h += `<h3>Players</h3>` + S.players.map(p => `<div class="pr"><span>${esc(p.name)}</span>${view.resetFor === p.id ? `<input id="np" inputmode="numeric" maxlength="4" placeholder="New PIN"><button class="btn pri" data-act="pinsave" data-id="${esc(p.id)}">Save PIN</button><button class="btn" data-act="pincancel">Cancel</button>` : `<button class="btn" data-act="pin" data-id="${esc(p.id)}">Reset PIN</button><button class="btn" data-act="remove" data-id="${esc(p.id)}">Remove</button>`}</div>`).join('');
+    if (LIVE) h += `<h3>Players</h3>` + S.players.map(p => `<div class="pr"><span>${esc(p.name)}</span>${view.resetFor === p.id ? `<input id="np" inputmode="numeric" maxlength="4" placeholder="New PIN"><button class="btn pri" data-act="pinsave" data-id="${esc(p.id)}">Save PIN</button><button class="btn" data-act="pincancel">Cancel</button>` : `<button class="btn" data-act="pin" data-id="${esc(p.id)}">Reset PIN</button><button class="btn" data-act="fill" data-id="${esc(p.id)}">Fill Round 1 from bracket (3-1)</button><button class="btn" data-act="remove" data-id="${esc(p.id)}">Remove</button>`}</div>`).join('');
     h += `<p style="margin-top:14px"><button class="btn" data-act="unadmin">Turn off scorer mode</button></p>`;
   }
   h += `</section>`;
@@ -462,6 +463,13 @@ document.addEventListener('click', async ev => {
     try { await api('resetPin', { adminKey: S.adminKey, playerId: b.dataset.id, pin }); view.resetFor = null; alertNote(`PIN reset. Tell them their new PIN is ${pin}.`); }
     catch (e) { alertNote(e.message); }
   }
+  else if (a === 'fill') {
+    if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Tap again to fill'; return; }
+    try {
+      const d = await api('fillRolling', { adminKey: S.adminKey, playerId: b.dataset.id, round: 1, score: '3-1' });
+      apply(d); okNote(`Filled ${d.filled} empty Round 1 pick${d.filled === 1 ? '' : 's'} for ${nameOf(b.dataset.id)} from their bracket, all 3-1.`);
+    } catch (e) { alertNote(e.message); }
+  }
   else if (a === 'remove') {
     if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Tap again to remove'; return; }
     try { apply(await api('removePlayer', { adminKey: S.adminKey, playerId: b.dataset.id })); } catch (e) { alertNote(e.message); }
@@ -471,6 +479,7 @@ document.addEventListener('click', async ev => {
 });
 function flash(k, p) { view.flash = k + ':' + p; setTimeout(() => { if (view.flash === k + ':' + p) view.flash = null; }, 400); }
 function alertNote(msg) { S.error = msg; render(); setTimeout(() => { if (S.error === msg) { S.error = ''; } }, 8000); }
+function okNote(msg) { S.notice = msg; render(); setTimeout(() => { if (S.notice === msg) { S.notice = ''; softRender(); } }, 8000); }
 
 document.addEventListener('input', ev => { if (ev.target.id === 'nick') { mine.name = ev.target.value.slice(0, 24); if (mine.name.trim()) meSave.touch(); } });
 document.addEventListener('change', async ev => {

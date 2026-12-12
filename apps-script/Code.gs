@@ -201,6 +201,30 @@ var ACTIONS = {
     return snapshot_(tokenId_(q.token));
   },
 
+  // Scorer fix-up: fill a player's empty round-by-round picks for one round from their bracket, all with one set score.
+  // Only matches where their bracket pick is in the real matchup; picks they made themselves are kept.
+  fillRolling: function (q) {
+    admin_(q.adminKey);
+    var rd = Number(q.round || 1), sc = String(q.score || (WIN[rd] + '-1'));
+    if (!(rd >= 1 && rd <= ROUNDS)) throw err_('Pick a round from 1 to 7.', 'VALIDATION');
+    if (!validScore_(rd, sc)) throw err_('That set score is not possible in ' + (rd < 7 ? 'round ' + rd : 'the final') + '.', 'VALIDATION');
+    return withLock_(function () {
+      var db = players_(), r = db.rows.filter(function (x) { return x.id === q.playerId; })[0];
+      if (!r) throw err_('Player not found.', 'VALIDATION');
+      var pre = parse_(r.pre), roll = parse_(r.roll), res = getState_('results'), filled = 0;
+      for (var i = 0; i < cnt_(rd); i++) {
+        var k = rd + '-' + i, p = pre[k], a = actual_(rd, i, res);
+        if (roll[k] || p == null || a[0] == null || a[1] == null || a.indexOf(p) < 0) continue;
+        roll[k] = { w: p, s: sc }; filled++;
+      }
+      r.roll = JSON.stringify(roll); r.updated = new Date().toISOString();
+      writeRow_(db, r);
+      var out = snapshot_(tokenId_(q.token));
+      out.filled = filled;
+      return out;
+    });
+  },
+
   removePlayer: function (q) {
     admin_(q.adminKey);
     return withLock_(function () {
