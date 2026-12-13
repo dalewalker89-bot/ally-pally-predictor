@@ -516,29 +516,46 @@ function rulesView() {
   return h + `<p class="sub">Draw as made on 30 November 2026. 128 players, all starting in Round 1.</p>`;
 }
 
-/* the board in the hero, drawn to proper proportions */
-function drawBoard() {
+/* the board in the hero: a proper board (regulation proportions, number ring, blade wires) */
+function boardSVG({ numbers = true, darts = 'bull', idp = '' }) {
   const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
   const c = 200, pt = (r, a) => [c + r * Math.cos(a), c + r * Math.sin(a)].map(v => v.toFixed(2)).join(' ');
   const sector = (r0, r1, a0, a1, fill) => `<path d="M${pt(r1, a0)}A${r1} ${r1} 0 0 1 ${pt(r1, a1)}L${pt(r0, a1)}A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z" fill="${fill}"/>`;
-  let s = `<svg viewBox="0 0 400 400"><defs><radialGradient id="lit" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><circle cx="200" cy="200" r="199" fill="#0c120e"/><circle cx="200" cy="200" r="199" fill="none" stroke="#2b3f33" stroke-width="2"/>`;
+  const R = numbers ? 199 : 176, DBL = numbers ? 142 : 170, sc = DBL / 170;   // regulation proportions scaled to the double ring
+  const r = x => x * sc;
+  let g = `<circle cx="200" cy="200" r="${R}" fill="#151517"/><circle cx="200" cy="200" r="${R - 1.5}" fill="none" stroke="#2c2c30" stroke-width="3"/>`;
   ORDER.forEach((n, i) => {
-    const a0 = (-90 - 9 + i * 18) * Math.PI / 180, a1 = a0 + 18 * Math.PI / 180, dark = i % 2 === 0;
-    const single = dark ? '#18121c' : '#ead9a8', ring = dark ? '#d8263a' : '#14935a';
-    s += sector(160, 170, a0, a1, ring) + sector(107, 160, a0, a1, single) + sector(97, 107, a0, a1, ring) + sector(16, 97, a0, a1, single);
-    const [x, y] = pt(184, (a0 + a1) / 2).split(' ');
-    s += `<text x="${x}" y="${y}" fill="#f1f7f2" font-family="Archivo, Arial Narrow, sans-serif" font-stretch="62%" font-weight="800" font-size="22" text-anchor="middle" dominant-baseline="central">${n}</text>`;
+    const a0 = (-99 + i * 18) * Math.PI / 180, a1 = a0 + 18 * Math.PI / 180, dark = i % 2 === 0;
+    const single = dark ? '#141416' : '#efe7d2', ring = dark ? '#e3262f' : '#0f9a55';
+    g += sector(r(160), r(170), a0, a1, ring) + sector(r(107), r(160), a0, a1, single) + sector(r(97), r(107), a0, a1, ring) + sector(r(16), r(97), a0, a1, single);
+    if (numbers) {
+      const am = (a0 + a1) / 2, [x, y] = pt(170, am).split(' ').map(Number), deg = am * 180 / Math.PI + 90;
+      const flip = deg > 90 && deg < 270;   // keep numbers upright-ish like a real board
+      g += `<text x="${x}" y="${y}" transform="rotate(${flip ? deg - 180 : deg} ${x} ${y})" fill="#cfcfd2" font-family="Archivo, Arial Narrow, sans-serif" font-stretch="75%" font-weight="700" font-size="25" text-anchor="middle" dominant-baseline="central">${n}</text>`;
+    }
   });
-  s += '<circle cx="200" cy="200" r="16" fill="#14935a"/><circle cx="200" cy="200" r="6.4" fill="#d8263a"/>';
-  [6.4, 16, 97, 107, 160, 170].forEach(r => { s += `<circle cx="200" cy="200" r="${r}" fill="none" stroke="#cfc6b4" stroke-opacity=".55" stroke-width=".8"/>`; });
-  for (let i = 0; i < 20; i++) { const a = (-99 + i * 18) * Math.PI / 180; s += `<path d="M${pt(16, a)}L${pt(170, a)}" stroke="#cfc6b4" stroke-opacity=".55" stroke-width=".8"/>`; }
-  s += '<circle cx="200" cy="200" r="199" fill="url(#lit)"/>';
-  // three darts in the treble 20
-  [[-96, 104], [-90, 101], [-85, 103]].forEach(([deg, r], j) => {
-    const a = deg * Math.PI / 180, [x, y] = pt(r, a).split(' ').map(Number);
-    s += `<g transform="translate(${x} ${y}) rotate(${-30 + j * 14})"><path d="M0 0l-2 -6" stroke="#ddd" stroke-width="1.6"/><rect x="-3.2" y="-30" width="6.4" height="24" rx="3" fill="#2b2b33"/><rect x="-3.2" y="-26" width="6.4" height="3" fill="#f5c04a"/><path d="M0 -30v-10" stroke="#888" stroke-width="2"/><path d="M0 -40l-9 -16h18z" fill="#f0283f" opacity=".95"/></g>`;
+  g += `<circle cx="200" cy="200" r="${r(16)}" fill="#0f9a55"/><circle cx="200" cy="200" r="${r(6.35)}" fill="#e3262f"/>`;
+  // spider: silver ring wires and radial blade wires spiking past the double ring
+  [6.35, 16, 97, 107, 160, 170].forEach(x => { g += `<circle cx="200" cy="200" r="${r(x)}" fill="none" stroke="#d9dadc" stroke-opacity=".75" stroke-width="${numbers ? 1 : 1.4}"/>`; });
+  for (let i = 0; i < 20; i++) {
+    const a = (-99 + i * 18) * Math.PI / 180, b = r(170) + (numbers ? 9 : 7), w = 1.9 * sc;
+    // tapered blade: wide at the bull, a fine point beyond the double
+    const perp = a + Math.PI / 2, ox = Math.cos(perp) * w / 2, oy = Math.sin(perp) * w / 2;
+    const [x0, y0] = pt(r(16), a).split(' ').map(Number), [x1, y1] = pt(b, a).split(' ').map(Number);
+    g += `<path d="M${(x0 + ox).toFixed(2)} ${(y0 + oy).toFixed(2)}L${x1.toFixed(2)} ${y1.toFixed(2)}L${(x0 - ox).toFixed(2)} ${(y0 - oy).toFixed(2)}Z" fill="#e4e5e8" fill-opacity=".85"/>`;
+  }
+  g += `<circle cx="200" cy="200" r="${R}" fill="url(#lit${idp})"/>`;
+  if (darts === 'bull') g += `<g transform="translate(203 197) rotate(42) scale(${3.2 * sc + .4})"><path d="M0 0l0 -7" stroke="#e8e8e8" stroke-width="1.6" stroke-linecap="round"/><rect x="-3.2" y="-31" width="6.4" height="25" rx="3" fill="#24242b" stroke="#000" stroke-opacity=".35" stroke-width=".6"/><rect x="-3.2" y="-25" width="6.4" height="2.6" fill="#f5c04a"/><rect x="-3.2" y="-19" width="6.4" height="2.6" fill="#f5c04a"/><path d="M0 -31v-9" stroke="#bbb" stroke-width="2"/><path d="M0 -39l-11 -18h22z" fill="#f0283f"/><path d="M0 -39l0 -18" stroke="#9e1222" stroke-width="1.2"/></g>`;
+  if (darts === 't20') [[-96, 102], [-90, 100], [-85, 102]].forEach(([deg, rr], j) => {
+    const a = deg * Math.PI / 180, [x, y] = pt(r(rr), a).split(' ').map(Number);
+    g += `<g transform="translate(${x} ${y}) rotate(${-30 + j * 14})"><path d="M0 0l-2 -6" stroke="#ddd" stroke-width="1.6"/><rect x="-3.2" y="-30" width="6.4" height="24" rx="3" fill="#2b2b33"/><rect x="-3.2" y="-26" width="6.4" height="3" fill="#f5c04a"/><path d="M0 -30v-10" stroke="#888" stroke-width="2"/><path d="M0 -40l-9 -16h18z" fill="#f0283f" opacity=".95"/></g>`;
   });
-  $('board').innerHTML = s + '</svg>';
+  return { defs: `<radialGradient id="lit${idp}" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".14"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient>`, g };
+}
+
+function drawBoard() {
+  const b = boardSVG({ numbers: true, darts: 'bull' });
+  $('board').innerHTML = `<svg viewBox="0 0 400 400"><defs>${b.defs}</defs>${b.g}</svg>`;
 }
 
 function countdown() {
