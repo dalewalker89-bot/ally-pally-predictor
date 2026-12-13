@@ -197,18 +197,19 @@ function card(r, i, pl, o) {
     let tail = '';
     if (w != null && s && inMatch) tail += `<span class="sets">${p === w ? ws : ls}</span>`;
     else if (lv && inMatch) tail += `<span class="sets live">${p === lv.h ? lv.hs : lv.as}</span>`;
-    if (o.pick === p && o.mark) {
-      if (w != null) tail += p === w ? `<span class="pts ok">+${PTS[r] + (o.score && o.score === s ? BON[r] : 0)}</span>` : '<span class="pts no">0</span>';
-      else if (out) tail += '<span class="pts no">Out</span>';
-    }
-    if (tail && !tail.startsWith('<span class="sets"')) tail = tail.replace('<span class="pts', '<span style="margin-left:auto" class="pts');
     return `<button class="${cls.join(' ')}" data-act="${o.act}" data-r="${r}" data-i="${i}" data-p="${p}" ${o.dis ? 'disabled' : ''}>${DART}<span class="sd">${SEED[p] || ''}</span><span class="nmw"><span class="nm">${esc(P[p])}</span>${back ? `<span class="cnt">${back.c[p] || 0} of ${back.total} ${o.backing === 'pre' ? 'backed' : 'picked'}</span>` : ''}</span>${tail}</button>`;
   }).join('');
   if (o.scores && o.pick != null) {
     if (o.dis) rows += o.score ? `<div class="sc"><span>${o.label}</span><b class="chip on" style="display:grid;place-items:center">${esc(o.score)}</b></div>` : '';
     else rows += `<div class="sc"><span>${o.label}</span>${scoreOpts(r).map(x => `<button class="chip ${o.score === x ? 'on' : ''}" data-act="${o.sact}" data-r="${r}" data-i="${i}" data-s="${x}">${x}</button>`).join('')}</div>`;
   }
-  return `<div class="m" id="m-${k}"><div class="mh">${head}<span>${o.right || ''}</span></div>${rows}</div>`;
+  // points go in the header, so the set scores in the rows stay lined up
+  let badge = '';
+  if (o.mark && o.pick != null) {
+    if (w != null) { const n = PTS[r] + (o.score && o.score === s ? BON[r] : 0); badge = o.pick === w ? `<span class="pts ok">+${n} pt${n === 1 ? '' : 's'}</span>` : '<span class="pts no">0 pts</span>'; }
+    else if (o.dead && o.dead.has(o.pick)) badge = '<span class="pts no">Pick out</span>';
+  }
+  return `<div class="m" id="m-${k}"><div class="mh">${head}<span class="mr">${badge || o.right || ''}</span></div>${rows}</div>`;
 }
 function grid(r, fn) {
   let h = '<div class="ml">'; const per = CNT(r) / 4;
