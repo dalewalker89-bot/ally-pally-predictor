@@ -674,7 +674,11 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === view.tab));
   if (!signedIn) $('app').innerHTML = authView();
   else if (!S.loaded) $('app').innerHTML = S.error ? `<div class="note err">${esc(S.error)}</div><button class="btn" data-act="retry">Try again</button>` : '<p class="empty">Loading…</p>';
-  else $('app').innerHTML = { picks: picksView, results: matchesView, players: playersView, table: tableView, rules: rulesView }[view.tab]();
+  else {
+    const fn = { picks: picksView, results: matchesView, players: playersView, table: tableView, rules: rulesView }[view.tab] || picksView;
+    try { $('app').innerHTML = fn(); }
+    catch (err) { console.error(err); $('app').innerHTML = `<div class="note err">This screen hit a problem: ${esc(err.message)}. Reloading usually fixes it.</div><button class="btn pri" onclick="location.reload()">Reload the app</button>`; }
+  }
   const n = signedIn && S.loaded ? openToPick() : 0, bd = $('badge');
   if (bd) { bd.textContent = n > 99 ? '99+' : n; bd.hidden = !n; }
   if (view.scrollTo) { const el = $('m-' + view.scrollTo); view.scrollTo = null; if (el) setTimeout(() => el.scrollIntoView({ block: 'center' }), 30); }
