@@ -1,7 +1,7 @@
 /* Offline shell. Files come from the network first so updates show straight away; the cache covers no signal.
    Bump VERSION when you change the file list. */
-const VERSION = 'predictor-v14';
-const SHELL = ['./', 'index.html', 'config.js?v=14', 'css/app.css?v=14', 'js/app.js?v=14', 'manifest.webmanifest', 'icons/favicon.svg', 'icons/icon-180.png'];
+const VERSION = 'predictor-v15';
+const SHELL = ['./', 'index.html', 'config.js?v=15', 'css/app.css?v=15', 'js/app.js?v=15', 'manifest.webmanifest', 'icons/favicon.svg', 'icons/icon-180.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -599,7 +599,7 @@ function rulesView() {
         const e = entryOf(p.id), nb = Object.keys(e.pre).length;
         h += `<div class="pp"><div class="pph"><b>${esc(p.name)}</b><span class="muted">${p.id === S.meId ? 'You. ' : ''}Bracket ${p.id === S.meId ? nb : (p.preN ?? nb)} of 127</span></div>`;
         if (view.resetFor === p.id) h += `<div class="acts"><input id="np" inputmode="numeric" maxlength="4" placeholder="New 4-digit PIN"><button class="btn pri" data-act="pinsave" data-id="${esc(p.id)}">Save PIN</button><button class="btn" data-act="pincancel">Cancel</button></div>`;
-        else h += `<div class="acts"><button class="btn" data-act="pin" data-id="${esc(p.id)}">Reset PIN</button><button class="btn" data-act="fill" data-id="${esc(p.id)}">Copy bracket to Round 1</button><button class="btn danger" data-act="remove" data-id="${esc(p.id)}">Remove</button></div>`;
+        else h += `<div class="acts"><button class="btn" data-act="pin" data-id="${esc(p.id)}">Reset PIN</button><button class="btn" data-act="fill" data-id="${esc(p.id)}">Copy bracket to Round 1</button>${nb < 127 ? `<button class="btn" data-act="fillseeds" data-id="${esc(p.id)}">Fill bracket gaps with seeds</button>` : ''}<button class="btn danger" data-act="remove" data-id="${esc(p.id)}">Remove</button></div>`;
         h += `</div>`;
       });
       h += `</div><p class="sub" style="margin-top:10px"><b>Copy bracket to Round 1</b> fills that player's empty round-by-round Round 1 picks from their bracket, all at 3-1.</p></div>`;
@@ -866,6 +866,10 @@ document.addEventListener('click', async ev => {
       const d = await api('fillRolling', { adminKey: S.adminKey, playerId: b.dataset.id, round: 1, score: '3-1' });
       apply(d); okNote(`Filled ${d.filled} empty Round 1 pick${d.filled === 1 ? '' : 's'} for ${nameOf(b.dataset.id)} from their bracket, all 3-1.`);
     } catch (e) { alertNote(e.message); }
+  }
+  else if (a === 'fillseeds') {
+    if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Tap again to fill'; return; }
+    try { const d = await api('fillSeeds', { adminKey: S.adminKey, playerId: b.dataset.id }); apply(d); okNote(`Filled ${d.filled} empty bracket pick${d.filled === 1 ? '' : 's'} for ${nameOf(b.dataset.id)}: higher seed wins, or the player higher up the draw if neither is seeded.`); } catch (e) { alertNote(e.message); }
   }
   else if (a === 'remove') {
     if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Tap again to remove'; return; }

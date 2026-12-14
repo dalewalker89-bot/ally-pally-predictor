@@ -249,6 +249,30 @@ var ACTIONS = {
     return out;
   },
 
+  // Scorer fix-up: fill the empty rounds of a player's bracket by a fixed rule (no hindsight):
+  // the higher seed wins; two unseeded players, the one higher up the draw. Only from their own earlier picks.
+  fillSeeds: function (q) {
+    admin_(q.adminKey);
+    return withLock_(function () {
+      var db = players_(), r = db.rows.filter(function (x) { return x.id === q.playerId; })[0];
+      if (!r) throw err_('Player not found.', 'VALIDATION');
+      var pre = parse_(r.pre), filled = 0;
+      for (var rd = 2; rd <= ROUNDS; rd++) for (var i = 0; i < cnt_(rd); i++) {
+        var k = rd + '-' + i; if (pre[k] != null) continue;
+        var a = pre[(rd - 1) + '-' + 2 * i], b = pre[(rd - 1) + '-' + (2 * i + 1)];
+        if (a == null || b == null) continue;
+        var sa = SEEDS[a] || 99, sb = SEEDS[b] || 99;
+        pre[k] = sa < sb ? a : sb < sa ? b : Math.min(a, b);
+        filled++;
+      }
+      r.pre = JSON.stringify(cleanPre_(pre)); r.updated = new Date().toISOString();
+      writeRow_(db, r);
+      var out = snapshot_(tokenId_(q.token));
+      out.filled = filled;
+      return out;
+    });
+  },
+
   removePlayer: function (q) {
     admin_(q.adminKey);
     return withLock_(function () {
@@ -421,6 +445,9 @@ var PLAYERS = ["Luke Littler","Christian Kist","Maik Kuivenhoven","Adam Sevada",
 "Luke Humphries","Owen Bates","Bradley Brooks","Paul Krohne","William O'Connor","Lihao Wen","Ritchie Edhouse","Darius Labanauskas","Josh Rock","Adam Gawlas","James Hurrell","Charlie Manby","Jermaine Wattimena","Jesus Salate","Ricky Evans","Darryl Pilgrim","Jonny Clayton","Joe Hunt","Cristo Reyes","Archie Self","Andrew Gilding","Lok Yin Lee","Kim Huybrechts","Haruki Muramatsu","Martin Schindler","Mario Vandenbogaerde","Karel Sedlacek","David Munyua","Krzysztof Ratajski","Jim Long","Sebastian Bialecki","Christian Perez",
 "Gian van Veen","Fred Krueger","Peter Wright","Henry Coates","Daryl Gurney","Andras Borbely","Mensur Suljovic","Stef Kosters","Danny Noppert","Brayden Hall","Justin Hood","Daniel Larsson","Gary Anderson","Jurjen van der Velde","Michael Smith","Brody Klinge","Ross Smith","Rusty-Jake Rodriguez","Rob Owen","David Cameron","Niels Zonneveld","Gary Mawson","Madars Razma","Paolo Nebrida","Stephen Bunting","Motomu Sakai","Lukas Wenig","Vicky Pruim","Dirk van Duijvenbode","Rudie van Staden","Raymond van Barneveld","Gemma Hayter",
 "Gerwyn Price","Raymond Smith","Alan Soutar","Alexander Merkx","Niko Springer","Tom Bissell","Brendan Dolan","Ryuta Arihara","Ryan Searle","Tom Sykes","Mickey Mansell","Cam Crabtree","Luke Woodhouse","Ben Robb","Richard Veenstra","Man Lok Leung","Michael van Gerwen","Jose Marques","Keane Barry","Fallon Sherrock","Ryan Joyce","Leon Weber","Mike De Decker","Nitin Kumar","Wessel Nijman","Jamai van den Herik","Max Hopp","Greg Ritchie","Damon Heta","Anton Ostlund","Dave Chisnall","Lisa Ashton"];
+// Seed numbers by player id (bracket order), for the fill-with-seeds fix-up.
+var SEEDS = { 0: 1, 4: 32, 8: 16, 12: 17, 16: 8, 20: 25, 24: 9, 28: 24, 32: 4, 36: 29, 40: 13, 44: 20, 48: 5, 52: 28, 56: 12, 60: 21,
+  64: 2, 68: 31, 72: 15, 76: 18, 80: 7, 84: 26, 88: 10, 92: 23, 96: 3, 100: 30, 104: 14, 108: 19, 112: 6, 116: 27, 120: 11, 124: 22 };
 var SR_BASE = 'https://api.sportradar.com/darts/trial/v2/en';
 var SR_CALL_CAP = 950;                       // trial allows 1,000 calls per rolling 30 days
 var SYNC_FROM = '2026-12-11T00:00:00Z', SYNC_TO = '2027-01-04T06:00:00Z';
