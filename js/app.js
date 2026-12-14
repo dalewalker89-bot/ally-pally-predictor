@@ -32,7 +32,7 @@ const LS = {
 const S = { token: LS.get('app.token', ''), adminKey: LS.get('app.admin', ''), meId: null, players: [], results: { w: {}, s: {}, a: {}, t: {} }, times: {}, live: {}, sync: {}, locks: {}, loaded: false, error: '', skew: 0 };
 let mine = { name: '', pre: {}, roll: {}, tb: '' };
 let saveState = '';
-const view = { tab: 'picks', mode: 'pre', round: 1, tmode: 'all', viewing: null, auth: 'join', resetFor: null };
+const view = { player: null, pq: '', tab: 'picks', mode: 'pre', round: 1, tmode: 'all', viewing: null, auth: 'join', resetFor: null };
 
 const now = () => Date.now() + S.skew;
 const lockAt = key => new Date(S.locks[key] || DEF_LOCKS[key]).getTime();
@@ -338,6 +338,99 @@ function picksView() {
   return h;
 }
 
+/* ---------- Players: search, a player's tournament, and how the group backed them ---------- */
+const normTxt = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// a player's route through the draw: one entry per round they reached
+function playerPath(p) {
+  const i1 = Math.floor(p / 2), out = [];
+  for (let r = 1; r <= 7; r++) {
+    const idx = i1 >> (r - 1), k = K(r, idx), a = actual(r, idx);
+    if (r > 1 && !a.includes(p)) break;
+    const w = S.results.w[k], opp = a.find(x => x !== p);
+    const st = w == null ? (S.live[k] ? 'live' : 'next') : w === p ? 'won' : 'lost';
+    let oppLabel = opp != null ? P[opp] : '';
+    if (opp == null && r > 1) { const other = (idx * 2 + 1) === (i1 >> (r - 2)) ? idx * 2 : idx * 2 + 1, fa = actual(r - 1, other); oppLabel = fa[0] != null && fa[1] != null ? `Winner of ${surname(fa[0])} v ${surname(fa[1])}` : 'To be decided'; }
+    out.push({ r, k, opp, oppLabel, st, w, s: S.results.s[k], start: startOf(k) });
+    if (st !== 'won') break;
+  }
+  return out;
+}
+function playerStatus(p) {
+  const path = playerPath(p), last = path[path.length - 1];
+  if (last.st === 'won' && last.r === 7) return { out: false, txt: 'World champion', cls: 'champ-s' };
+  if (last.st === 'lost') return { out: true, txt: `Out in ${RN[last.r]}`, cls: 'out-s' };
+  if (last.st === 'live') return { out: false, txt: `Playing now, ${RN[last.r]}`, cls: 'live-s' };
+  return { out: false, txt: `Still in, ${RN[last.r]} next`, cls: 'in-s' };
+}
+// how one person backed player p in their bracket
+function backedBy(e, p) {
+  const i1 = Math.floor(p / 2), dead = deadSet(), isOut = dead.has(p);
+  let far = 0, won = 0, lost = 0, left = 0;
+  for (let r = 1; r <= 7; r++) {
+    const k = K(r, i1 >> (r - 1)); if (e.pre[k] !== p) continue;
+    far = r; const w = S.results.w[k];
+    if (w === p) won += PTS[r]; else if (w != null || isOut) lost += PTS[r]; else left += PTS[r];
+  }
+  return { far, won, lost, left };
+}
+const farLabel = r => r === 7 ? 'Win the title' : r === 6 ? 'Reach the final' : `Reach ${RN[r + 1].replace('Quarter-finals', 'the quarters').replace('Semi-finals', 'the semis')}`;
+
+function playersView() {
+  const sel = view.player;
+  let h = `<h2>Players</h2><div class="psearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="pq" type="search" placeholder="Search all 128 players" autocomplete="off" value="${esc(view.pq || '')}"></div>`;
+  if (sel == null) return h + `<div id="plist">${playerList()}</div>`;
+  return h + `<div id="plist">${view.pq ? playerList() : ''}</div>` + playerProfile(sel);
+}
+function playerList() {
+  const q = normTxt(view.pq || '').trim();
+  let ids = P.map((_, i) => i);
+  if (q) ids = ids.filter(i => normTxt(P[i]).includes(q));
+  else ids = ids.filter(i => SEED[i]).sort((a, b) => SEED[a] - SEED[b]);
+  if (!ids.length) return '<p class="empty">No player with that name in the draw.</p>';
+  const locked = isLocked('pre');
+  return `${q ? '' : '<p class="sub">The 32 seeds. Type to find anyone else.</p>'}<div class="plr">` + ids.slice(0, 40).map(i => {
+    const st = playerStatus(i), n = locked ? S.players.filter(pl => backedBy(entryOf(pl.id), i).far > 0).length : 0;
+    return `<button class="pli" data-act="player" data-p="${i}"><span class="sd">${SEED[i] || ''}</span><span class="pn"><b>${esc(P[i])}</b><small class="${st.cls}">${st.txt}</small></span>${locked && S.players.length ? `<span class="pb">${n}/${S.players.length}<small>backed</small></span>` : ''}</button>`;
+  }).join('') + '</div>';
+}
+function playerProfile(p) {
+  const path = playerPath(p), st = playerStatus(p), locked = isLocked('pre');
+  let h = `<section class="pprof"><button class="btn sm" data-act="player" data-p="">All players</button>
+    <div class="phead"><span class="sd big">${SEED[p] || ''}</span><div><h2>${esc(P[p])}</h2><span class="${st.cls}">${st.txt}</span></div></div>`;
+  h += '<h3>Their tournament</h3><div class="path">';
+  path.forEach(m => {
+    const res = m.st === 'won' ? `<b class="ok">Won ${esc(m.s || '')}</b>` : m.st === 'lost' ? `<b class="no">Lost ${esc((m.s || '').split('-').reverse().join('-'))}</b>` : m.st === 'live' ? `<span class="livep"><i></i>Live ${S.live[m.k].h === p ? S.live[m.k].hs + '-' + S.live[m.k].as : S.live[m.k].as + '-' + S.live[m.k].hs}</span>` : m.start ? `Starts ${fmt(m.start)}` : 'Not scheduled yet';
+    const mine_ = mine.roll[m.k], open = m.st === 'next' && m.opp != null && !rollLocked(m.k);
+    h += `<div class="pm ${m.st}"><span class="pr1">${RN[m.r]}</span><span class="pr2">v ${m.opp != null ? `<button class="plink" data-act="player" data-p="${m.opp}">${esc(P[m.opp])}</button>` : esc(m.oppLabel)}</span><span class="pr3">${res}</span>${open && !mine_ ? `<button class="btn sm" data-act="gopick" data-k="${m.k}">Pick it</button>` : ''}</div>`;
+  });
+  h += '</div>';
+  if (!locked) return h + '<p class="sub">Who backed them shows once the brackets lock.</p></section>';
+  const rows = S.players.map(pl => ({ id: pl.id, name: pl.id === S.meId ? 'You' : nameOf(pl.id), b: backedBy(entryOf(pl.id), p) }))
+    .sort((a, b) => b.b.far - a.b.far || a.name.localeCompare(b.name));
+  const n = rows.filter(x => x.b.far).length, champs = rows.filter(x => x.b.far === 7).length;
+  h += `<h3>Who backed them</h3><p class="sub">${n} of ${rows.length} had ${esc(surname(p))} winning at least one match in their bracket${champs ? `, and ${champs} picked them as champion` : ''}.</p>`;
+  h += `<div class="scroll"><table class="tbl bk"><thead><tr><th>Name</th><th>Bracket had them</th><th class="n">Won</th><th class="n">${st.out ? 'Lost' : 'At stake'}</th></tr></thead><tbody>`;
+  rows.forEach(x => {
+    const b = x.b;
+    h += `<tr${x.id === S.meId ? ' class="me"' : ''}><td>${esc(x.name)}</td><td>${b.far ? farLabel(b.far) : '<span class="muted">Not at all</span>'}</td><td class="n">${b.won ? '+' + b.won : '0'}</td><td class="n ${st.out && b.lost ? 'lostv' : ''}">${st.out ? (b.lost ? '-' + b.lost : '0') : b.left}</td></tr>`;
+  });
+  h += '</tbody></table></div>';
+  const rk = path.filter(m => m.opp != null && (rollLocked(m.k) || m.st !== 'next'));
+  if (rk.length) {
+    h += '<h3>Round by round</h3><div class="scroll"><table class="tbl bk"><thead><tr><th>Name</th>' + rk.map(m => `<th>${RS[m.r]}</th>`).join('') + '</tr></thead><tbody>';
+    rows.forEach(x => {
+      const e = entryOf(x.id);
+      h += `<tr${x.id === S.meId ? ' class="me"' : ''}><td>${esc(x.name)}</td>` + rk.map(m => {
+        const rp = e.roll[m.k]; if (!rp) return '<td class="muted">None</td>';
+        const forP = rp.w === p, right = m.w != null ? rp.w === m.w : null;
+        return `<td class="${right == null ? '' : right ? 'ok' : 'no'}">${forP ? 'For' : 'Against'}${rp.s ? ' ' + esc(rp.s) : ''}</td>`;
+      }).join('') + '</tr>';
+    });
+    h += '</tbody></table></div><p class="sub">"For" means they picked this player to win that match.</p>';
+  }
+  return h + '</section>';
+}
+
 /* ---------- Matches: order of play by day, with everyone's picks ---------- */
 function matchCard(k) {
   const [r, i] = k.split('-').map(Number), a = actual(r, i), w = S.results.w[k], s = S.results.s[k], lv = w == null ? S.live[k] : null, st = startOf(k);
@@ -350,7 +443,7 @@ function matchCard(k) {
   const rows = a.map(p => {
     const cls = ['pl', 'st']; if (w != null) cls.push(p === w ? 'won' : 'lost');
     const sets = w != null && s ? (p === w ? ws : ls) : lv ? (p === lv.h ? lv.hs : lv.as) : '';
-    return `<div class="${cls.join(' ')}"><span class="sd">${SEED[p] || ''}</span><span class="nm">${esc(P[p])}</span>${sets !== '' ? `<span class="sets${lv ? ' live' : ''}">${sets}</span>` : ''}</div>`;
+    return `<div class="${cls.join(' ')}"><span class="sd">${SEED[p] || ''}</span><button class="nm plink" data-act="player" data-p="${p}">${esc(P[p])}</button>${sets !== '' ? `<span class="sets${lv ? ' live' : ''}">${sets}</span>` : ''}</div>`;
   }).join('');
   const open = !rollLocked(k) && w == null;
   const who = open ? [S.meId] : [S.meId, ...S.players.map(p => p.id).filter(id => id !== S.meId).sort((x, y) => nameOf(x).localeCompare(nameOf(y)))];
@@ -581,7 +674,7 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === view.tab));
   if (!signedIn) $('app').innerHTML = authView();
   else if (!S.loaded) $('app').innerHTML = S.error ? `<div class="note err">${esc(S.error)}</div><button class="btn" data-act="retry">Try again</button>` : '<p class="empty">Loading…</p>';
-  else $('app').innerHTML = { picks: picksView, results: matchesView, table: tableView, rules: rulesView }[view.tab]();
+  else $('app').innerHTML = { picks: picksView, results: matchesView, players: playersView, table: tableView, rules: rulesView }[view.tab]();
   const n = signedIn && S.loaded ? openToPick() : 0, bd = $('badge');
   if (bd) { bd.textContent = n > 99 ? '99+' : n; bd.hidden = !n; }
   if (view.scrollTo) { const el = $('m-' + view.scrollTo); view.scrollTo = null; if (el) setTimeout(() => el.scrollIntoView({ block: 'center' }), 30); }
@@ -717,6 +810,7 @@ document.addEventListener('click', async ev => {
   else if (a === 'auth') { view.auth = b.dataset.v; S.error = ''; }
   else if (a === 'mode') view.mode = b.dataset.v;
   else if (a === 'day') view.day = b.dataset.v;
+  else if (a === 'player') { const v = b.dataset.p; view.player = v === '' ? null : +v; view.tab = 'players'; if (v !== '') view.pq = ''; window.scrollTo(0, 0); }
   else if (a === 'tree') { openTree(b.dataset.id); return; }
   else if (a === 'edit') { view.edit = !view.edit; S.error = ''; }
   else if (a === 'goedit') { view.tab = 'results'; view.edit = true; window.scrollTo(0, 0); }
@@ -780,7 +874,8 @@ function flash(k, p) { view.flash = k + ':' + p; setTimeout(() => { if (view.fla
 function alertNote(msg) { S.error = msg; render(); setTimeout(() => { if (S.error === msg) { S.error = ''; } }, 8000); }
 function okNote(msg) { S.notice = msg; render(); setTimeout(() => { if (S.notice === msg) { S.notice = ''; softRender(); } }, 8000); }
 
-document.addEventListener('input', ev => { if (ev.target.id === 'nick') { mine.name = ev.target.value.slice(0, 24); if (mine.name.trim()) meSave.touch(); } });
+document.addEventListener('input', ev => {
+  if (ev.target.id === 'pq') { view.pq = ev.target.value; const l = $('plist'); if (l) l.innerHTML = view.pq || view.player == null ? playerList() : ''; return; } if (ev.target.id === 'nick') { mine.name = ev.target.value.slice(0, 24); if (mine.name.trim()) meSave.touch(); } });
 document.addEventListener('change', async ev => {
   const t = ev.target;
   if (t.id === 'tb') { mine.tb = t.value; meSave.touch(); }
